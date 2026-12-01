@@ -680,7 +680,7 @@ const SubscriptionStatusCard: React.FC<{ syndic: Syndic }> = ({ syndic }) => {
             }}
             className="text-xs font-bold text-teal-700 hover:text-teal-900 underline"
           >
-            {tr('Gérer mon forfait →', 'إدارة الباقة ←')}
+            {tr('Mes factures PDF · Renouveler / Payer →', 'الفواتير PDF · تجديد / دفع الاشتراك ←')}
           </button>
         )}
       </div>

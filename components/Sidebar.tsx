@@ -131,7 +131,7 @@ const SubscriptionFooterWidget: React.FC<{
       <button
         type="button"
         onClick={onManageClick}
-        className="mt-auto px-4 py-3.5 bg-slate-950/60 hover:bg-slate-950/80 border border-slate-800 rounded-lg mx-3 mb-4 text-start transition-colors"
+        className="mt-auto px-4 py-3 bg-slate-950/60 hover:bg-slate-950/80 border border-slate-800 rounded-lg mx-3 mb-3 text-start transition-colors"
       >
         <div className="flex justify-between items-center mb-1.5">
           <span className="text-xs font-semibold text-teal-300 uppercase tracking-wider">
@@ -157,6 +157,9 @@ const SubscriptionFooterWidget: React.FC<{
               : '—',
           })}
         </p>
+        <p className="text-[10px] text-teal-300 font-semibold mt-1">
+          {tr('Mes factures PDF · Renouveler / Payer →', 'الفواتير PDF · تجديد / دفع الاشتراك ←')}
+        </p>
       </button>
     );
   }
@@ -173,7 +176,7 @@ const SubscriptionFooterWidget: React.FC<{
     <button
       type="button"
       onClick={onManageClick}
-      className="mt-auto px-4 py-3.5 bg-slate-950/60 hover:bg-slate-950/80 border border-slate-800 rounded-lg mx-3 mb-4 text-start transition-colors"
+      className="mt-auto px-4 py-3 bg-slate-950/60 hover:bg-slate-950/80 border border-slate-800 rounded-lg mx-3 mb-3 text-start transition-colors"
     >
       <div className="flex justify-between items-center mb-1.5">
         <span className="text-xs font-semibold text-primary-100 uppercase tracking-wider">
@@ -192,6 +195,9 @@ const SubscriptionFooterWidget: React.FC<{
       </div>
       <p className="text-[11px] text-primary-200 mt-1.5 text-center">
         {t('subscription.daysLeft', { count: String(daysLeft) })}
+      </p>
+      <p className="text-[10px] text-teal-300 font-semibold mt-1 text-center">
+        {tr('Mes factures PDF · Renouveler / Payer →', 'الفواتير PDF · تجديد / دفع الاشتراك ←')}
       </p>
     </button>
   );
