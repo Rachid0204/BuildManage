@@ -214,54 +214,66 @@ const DashboardLayout: React.FC = () => {
                                 </div>
                             </div>
                         )}
-                        {syndic && (
-                            <div
-                                role="status"
-                                className={`text-sm p-3 rounded-lg mb-3 flex flex-wrap items-center justify-between gap-2 border ${
-                                    inGrace
-                                        ? 'bg-amber-50 border-amber-300 text-amber-950 font-semibold'
-                                        : canWrite
-                                            ? 'bg-slate-100 border-slate-200 text-slate-700'
-                                            : 'bg-rose-50 border-rose-200 text-rose-900 font-semibold'
-                                }`}
-                            >
-                                <span>
-                                    {inGrace
-                                        ? tr(
-                                              `Période de grâce active : votre abonnement est échu mais vos accès restent ouverts pendant encore ${graceDaysLeft} jour(s). Renouvelez rapidement pour éviter le mode lecture seule.`,
-                                              `فترة السماح نشطة: انتهى الاشتراك ولكن صلاحيات الكتابة لا تزال متاحة لمدة ${graceDaysLeft} يوم(أيام) إضافية. يرجى التجديد لتفادي التقييد.`,
-                                          )
-                                        : canWrite
+                        {syndic && (() => {
+                            const expiryMs = Date.parse(
+                                /^\d{4}-\d{2}-\d{2}$/.test((syndic.subscriptionExpiry || '').trim())
+                                    ? `${syndic.subscriptionExpiry.trim()}T23:59:59.999Z`
+                                    : syndic.subscriptionExpiry || '',
+                            );
+                            const daysRemaining = Number.isFinite(expiryMs)
+                                ? Math.max(0, Math.ceil((expiryMs - Date.now()) / 86_400_000))
+                                : 0;
+                            const showSubAlert = !canWrite || inGrace || daysRemaining <= 15;
+                            if (!showSubAlert) return null;
+                            return (
+                                <div
+                                    role="status"
+                                    className={`text-sm p-3 rounded-lg mb-3 flex flex-wrap items-center justify-between gap-2 border ${
+                                        inGrace
+                                            ? 'bg-amber-50 border-amber-300 text-amber-950 font-semibold'
+                                            : canWrite
+                                                ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                                                : 'bg-rose-50 border-rose-200 text-rose-900 font-semibold'
+                                    }`}
+                                >
+                                    <span>
+                                        {inGrace
                                             ? tr(
-                                                  `Abonnement : ${syndic.subscriptionStatus} · Échéance ${new Date(syndic.subscriptionExpiry).toLocaleDateString('fr-MA')}`,
-                                                  `الاشتراك: ${syndic.subscriptionStatus} · الانتهاء ${new Date(syndic.subscriptionExpiry).toLocaleDateString('ar-MA')}`,
+                                                  `Période de grâce active : votre abonnement est échu mais vos accès restent ouverts pendant encore ${graceDaysLeft} jour(s). Renouvelez rapidement pour éviter le mode lecture seule.`,
+                                                  `فترة السماح نشطة: انتهى الاشتراك ولكن صلاحيات الكتابة لا تزال متاحة لمدة ${graceDaysLeft} يوم(أيام) إضافية. يرجى التجديد لتفادي التقييد.`,
                                               )
-                                            : tr(
-                                                  'Abonnement expiré : consultation et export disponibles.',
-                                                  'انتهى الاشتراك: الاطلاع والتصدير متاحان.',
-                                              )}
-                                </span>
-                                {canRenew && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsRenewalOpen(true)}
-                                        className={`px-3 py-1.5 min-h-[36px] rounded-md text-xs font-bold transition-colors ${
-                                            inGrace
-                                                ? 'bg-amber-700 text-white hover:bg-amber-800'
-                                                : canWrite
-                                                    ? 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
-                                                    : 'bg-rose-700 text-white hover:bg-rose-800'
-                                        }`}
-                                    >
-                                        {isIosNativeApp()
-                                            ? tr('Abonnement & Factures →', 'الاشتراك والفواتير ←')
-                                            : inGrace
-                                              ? tr('Renouveler maintenant →', 'تجديد الآن ←')
-                                              : tr('Renouveler / Payer →', 'تجديد / دفع ←')}
-                                    </button>
-                                )}
-                            </div>
-                        )}
+                                            : canWrite
+                                                ? tr(
+                                                      `Échéance proche (${daysRemaining} j) — Abonnement jusqu'au ${new Date(syndic.subscriptionExpiry).toLocaleDateString('fr-MA')}`,
+                                                      `اقترب موعد التجديد (${daysRemaining} يوم) — الاشتراك صالح حتى ${new Date(syndic.subscriptionExpiry).toLocaleDateString('ar-MA')}`,
+                                                  )
+                                                : tr(
+                                                      'Abonnement expiré : consultation et export disponibles.',
+                                                      'انتهى الاشتراك: الاطلاع والتصدير متاحان.',
+                                                  )}
+                                    </span>
+                                    {canRenew && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsRenewalOpen(true)}
+                                            className={`px-3 py-1.5 min-h-[36px] rounded-md text-xs font-bold transition-colors ${
+                                                inGrace
+                                                    ? 'bg-amber-700 text-white hover:bg-amber-800'
+                                                    : canWrite
+                                                        ? 'bg-amber-600 text-white hover:bg-amber-700'
+                                                        : 'bg-rose-700 text-white hover:bg-rose-800'
+                                            }`}
+                                        >
+                                            {isIosNativeApp()
+                                                ? tr('Abonnement & Factures →', 'الاشتراك والفواتير ←')
+                                                : inGrace
+                                                  ? tr('Renouveler maintenant →', 'تجديد الآن ←')
+                                                  : tr('Renouveler / Payer →', 'تجديد / دفع ←')}
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })()}
                         {selectedBuilding && <SetupChecklist building={selectedBuilding} />}
                         <Outlet />
                         {isRenewalOpen && (

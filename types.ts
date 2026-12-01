@@ -34,10 +34,8 @@ export type View =
   | 'announcements'
   | 'ag'
   | 'prestataires'
-  | 'analytics'
   | 'settings'
   | 'chat'
-  | 'marketplace'
   | 'help';
 
 export interface UserProfile {
@@ -611,6 +609,7 @@ export interface Building {
   rc?: string;
   managerName?: string;
   managerPhone?: string;
+  disableCommunityChat?: boolean;
   residents: Resident[];
   apartments: Apartment[];
   announcements: Announcement[];

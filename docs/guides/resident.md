@@ -12,7 +12,6 @@ Charges, envoi de justificatifs, quittances PDF, vote en ligne AG, incidents, me
 4. [Signaler un Incident avec Photos & Suivre la Réparation](#4-signaler-un-incident-avec-photos-suivre-la-reparation)
 5. [Consulter les Prestataires Agréés & Laisser un Avis](#5-consulter-les-prestataires-agrees-laisser-un-avis)
 6. [Messagerie d’Entraide, Annonces & Documents Officiels](#6-messagerie-d-entraide-annonces-documents-officiels)
-7. [Publier & Échanger sur Le Souk de la Résidence](#7-publier-echanger-sur-le-souk-de-la-residence)
 
 ---
 
@@ -159,27 +158,5 @@ Dans l’onglet « Messagerie », sélectionnez le canal approprié (Général, 
 #### Étape 2 — Télécharger les documents officiels (Règlement, PV AG, Assurances)
 
 Depuis l’onglet « Aperçu », accédez à la bibliothèque des documents autorisés pour votre profil (les documents réservés aux propriétaires ne sont visibles que par les titulaires de lots).
-
----
-
-## 7. Publier & Échanger sur Le Souk de la Résidence
-> **AR:** النشر والبيع والتبادل في سوق الإقامة
-
-**Catégorie :** Le Souk de la Résidence · **Durée estimée :** ~2 min
-
-Vendez, donnez ou proposez un service de proximité entre voisins de confiance au sein de votre immeuble avec messagerie privée sécurisée.
-
-### Étapes pas à pas
-
-#### Étape 1 — Publier une annonce (Vente, Don gratuit ou Service)
-
-Ouvrez l’onglet « Le Souk », cliquez sur « Publier une annonce », renseignez le titre, la catégorie, le prix en MAD (0 MAD pour un don gratuit), ajoutez une photo et publiez.
-
-![Le Souk des Résidents permettant d’acheter, donner ou échanger entre voisins](../../public/guides/screenshots/resident/marketplace.jpg)
-*Le Souk privé de la résidence : filtres par catégorie, prix en MAD et messagerie directe avec le vendeur.*
-
-#### Étape 2 — Contacter un voisin en message privé et marquer comme Vendu
-
-Cliquez sur « Contacter » sur une annonce pour ouvrir un fil de discussion privé entre vous et l’auteur (invisible dans le chat public). Une fois l’objet cédé, marquez votre annonce « Vendu / Clôturé ».
 
 ---

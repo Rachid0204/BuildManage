@@ -76,29 +76,6 @@ const CATEGORY_META: Record<
   },
 };
 
-const SAMPLE_MAINTENANCE_PHOTOS = [
-  {
-    labelFr: 'Ascenseur / Machinerie',
-    labelAr: 'المصعد / المحرك',
-    url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800&auto=format&fit=crop&q=80',
-  },
-  {
-    labelFr: 'Plomberie / Vanne eau',
-    labelAr: 'السباكة / صمام المياه',
-    url: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?w=800&auto=format&fit=crop&q=80',
-  },
-  {
-    labelFr: 'Éclairage / Parties communes',
-    labelAr: 'الإنارة / الأجزاء المشتركة',
-    url: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800&auto=format&fit=crop&q=80',
-  },
-  {
-    labelFr: 'Chantier / Réparation',
-    labelAr: 'ورش / إصلاح',
-    url: 'https://images.unsplash.com/photo-1541888946425-d09bb18086f6?w=800&auto=format&fit=crop&q=80',
-  },
-];
-
 const currencyFormatter = new Intl.NumberFormat('fr-MA', {
   style: 'currency',
   currency: 'MAD',
@@ -576,7 +553,7 @@ const Maintenance: React.FC<MaintenanceProps> = ({
 
     return createMutation.mutateAsync({
       buildingId: building.id,
-      residentId: isResidentPortal ? currentResidentId : building.residents[0]?.id || 'res-1',
+      residentId: isResidentPortal ? currentResidentId : '',
       residentName: isResidentPortal ? currentResidentName : tr('Bureau Syndic', 'مكتب السنديك'),
       apartmentId: resolvedApartmentId,
       apartmentNumber: resolvedApartmentNumber,
@@ -1233,25 +1210,6 @@ const Maintenance: React.FC<MaintenanceProps> = ({
                     <span>{tr("Galerie / Fichier", 'من الجهاز')}</span>
                   </button>
                 </div>
-              </div>
-
-              {/* Quick Sample Photos for Instant Testing */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                <span className="text-[10px] text-slate-400 shrink-0">{tr('Photos démo :', 'صور تجريبية:')}</span>
-                {SAMPLE_MAINTENANCE_PHOTOS.map((sp, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() =>
-                      setStepPhotos((prev) =>
-                        prev.includes(sp.url) ? prev : [...prev, sp.url]
-                      )
-                    }
-                    className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-medium shrink-0"
-                  >
-                    + {isAr ? sp.labelAr : sp.labelFr}
-                  </button>
-                ))}
               </div>
 
               {stepPhotos.length > 0 && (

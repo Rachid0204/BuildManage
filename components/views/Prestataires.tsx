@@ -555,29 +555,6 @@ const PrestatairesView: React.FC<PrestatairesProps> = ({ building }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <button
-              onClick={() => setActiveViewMode('directory')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                activeViewMode === 'directory'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              🛠️ {tr('Répertoire & Avis Résidents', 'الدليل وتقييمات السكان')}
-            </button>
-            <button
-              onClick={() => setActiveViewMode('legal')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                activeViewMode === 'legal'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              📑 {tr('Contrats, ICE & Accès Portail', 'العقود وبيانات ولوج البوابة')}
-            </button>
-          </div>
-
           <Button
             onClick={() => {
               resetForm();
@@ -591,186 +568,29 @@ const PrestatairesView: React.FC<PrestatairesProps> = ({ building }) => {
         </div>
       </div>
 
-      {/* VIEW MODE 1: DIRECTORY & RESIDENT REVIEWS */}
-      {activeViewMode === 'directory' && (
-        <ServiceProvidersDirectory
-          building={building}
-          isResidentPortal={false}
-          residentId={building.syndicId}
-          residentName={tr('Syndic Gestionnaire', 'وكيل الاتحاد (السنديك)')}
-          apartmentNumber={tr('Bureau Syndic', 'مكتب السنديك')}
-          onManageCredentials={handleManageCredentials}
-        />
-      )}
+      <ServiceProvidersDirectory
+        building={building}
+        isResidentPortal={false}
+        residentId={building.syndicId}
+        residentName={tr('Syndic Gestionnaire', 'وكيل الاتحاد (السنديك)')}
+        apartmentNumber={tr('Bureau Syndic', 'مكتب السنديك')}
+        onManageCredentials={handleManageCredentials}
+      />
 
-      {/* VIEW MODE 2: LEGAL, CONTRACTS & PORTAL CREDENTIALS VIEW */}
-      {activeViewMode === 'legal' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {prestataires.map((p) => (
-              <Card
-                key={p.id}
-                className="p-5 border border-slate-200 hover:border-teal-300 transition-colors flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-[11px] font-semibold text-teal-800 bg-teal-50 px-2 py-0.5 rounded">
-                        {categoryLabels[p.category] || p.category}
-                      </span>
-                      <h3 className="font-bold text-slate-900 text-base mt-2">{p.name}</h3>
-                      <p className="text-xs text-slate-500">
-                        {tr('Contact :', 'المسؤول :')}{' '}
-                        {p.contactPerson || tr('Non spécifié', 'غير محدد')}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleOpenEdit(p)}
-                        className="p-1 text-slate-400 hover:text-slate-600 rounded"
-                        title={tr('Modifier', 'تعديل')}
-                      >
-                        <PencilIcon />
-                      </button>
-                      <button
-                        onClick={() => void handleConfirmDeletePrestataire(p)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded"
-                        title={tr('Supprimer', 'حذف')}
-                      >
-                        <TrashIcon />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Legal & Contact info */}
-                  <div className="mt-4 space-y-1.5 text-xs text-slate-600 bg-slate-50 p-2.5 rounded border border-slate-100">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">{tr('Tél :', 'الهاتف :')}</span>
-                      <a
-                        href={`tel:${p.phone}`}
-                        className="font-semibold text-teal-700 hover:underline font-mono"
-                      >
-                        {p.phone}
-                      </a>
-                    </div>
-                    {p.email && (
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">{tr('Email :', 'البريد :')}</span>
-                        <a
-                          href={`mailto:${p.email}`}
-                          className="text-slate-700 truncate max-w-[180px] font-mono"
-                        >
-                          {p.email}
-                        </a>
-                      </div>
-                    )}
-                    {p.ice && (
-                      <div className="flex justify-between font-mono">
-                        <span className="text-slate-400">ICE :</span>
-                        <span>{p.ice}</span>
-                      </div>
-                    )}
-                    {p.rc && (
-                      <div className="flex justify-between font-mono">
-                        <span className="text-slate-400">RC :</span>
-                        <span>{p.rc}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {p.notes && (
-                    <p className="text-xs text-slate-500 mt-3 italic line-clamp-2">"{p.notes}"</p>
-                  )}
-
-                  {p.hasAccount && (
-                    <div className="mt-3 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono space-y-0.5">
-                      <div className="flex justify-between">
-                        <span className="font-sans text-slate-400">
-                          {tr('Généré :', 'تم التوليد :')}
-                        </span>
-                        <span className="text-slate-700 font-semibold">
-                          {formatAuditTimestamp(p.credentialsCreatedAt, language)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="font-sans text-slate-400">
-                          {tr('Partagé :', 'تمت المشاركة :')}
-                        </span>
-                        {p.credentialsSharedAt ? (
-                          <span className="text-teal-700 font-semibold">
-                            {formatAuditTimestamp(p.credentialsSharedAt, language)} (
-                            {p.credentialsLastSharedMethod === 'pdf'
-                              ? 'PDF'
-                              : tr('Copié', 'نسخ')}
-                            )
-                          </span>
-                        ) : (
-                          <span className="font-sans text-amber-700 font-semibold">
-                            {tr('Non partagé', 'لم تتم مشاركته')}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-emerald-700 font-medium flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    {tr('Contrat actif', 'عقد ساري المفعول')}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleManageCredentials(p)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                        p.hasAccount
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                          : 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
-                      }`}
-                    >
-                      {p.hasAccount
-                        ? tr('🔑 Voir Identifiants', '🔑 عرض بيانات الولوج')
-                        : tr('⚡ Générer Accès', '⚡ توليد حساب ولوج')}
-                    </button>
-                    <a
-                      href={`tel:${p.phone}`}
-                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-medium transition-colors"
-                    >
-                      {tr('Appeler', 'اتصال')}
-                    </a>
-                  </div>
-                </div>
-              </Card>
-            ))}
-          </div>
-
-          {prestataires.length === 0 && (
-            <Card className="p-8 text-center text-slate-500 text-sm">
-              {tr(
-                'Aucun prestataire enregistré. Ajoutez des artisans ou prestataires pour faciliter la maintenance de votre copropriété.',
-                'لا يوجد أي مقدم خدمة مسجل. أضيفوا الحرفيين أو الشركات لتسهيل صيانة الملكية المشتركة.'
-              )}
-            </Card>
-          )}
-        </div>
-      )}
-
-      {/* Credential Audit Trail Table for Service Providers */}
       {prestataires.length > 0 && (
         <Card className="overflow-hidden border border-slate-200">
           <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
                 {tr(
-                  'Registre des Accès & Journal d’Audit des Identifiants Prestataires',
-                  'سجل حسابات الولوج وتدقيق مشاركة بيانات مقدمي الخدمات'
+                  'Fiches Entreprises (ICE / RC) & Accès Portail Prestataire',
+                  'ملفات المقاولات (ICE / RC) وحسابات ولوج بوابة مقدمي الخدمات'
                 )}
               </h2>
               <p className="text-xs text-slate-500">
                 {tr(
-                  'Suivi horodaté de la dernière génération et du dernier partage (PDF ou copie) des identifiants portail',
-                  'تتبع زمني لآخر توليد وآخر مشاركة (PDF أو نسخ) لبيانات ولوج البوابة'
+                  'Modifiez les coordonnées légales ou ouvrez la fiche d’accès portail de chaque prestataire.',
+                  'عدّل البيانات القانونية أو افتح بطاقة الولوج الخاصة بكل مقدم خدمة.'
                 )}
               </p>
             </div>
@@ -795,9 +615,6 @@ const PrestatairesView: React.FC<PrestatairesProps> = ({ building }) => {
                   <th className="px-5 py-3 text-start text-xs font-semibold text-slate-500 uppercase">
                     {tr('Accès Portail', 'ولوج البوابة')}
                   </th>
-                  <th className="px-5 py-3 text-start text-xs font-semibold text-slate-500 uppercase">
-                    {tr('Audit Identifiants (Généré / Partagé)', 'سجل التدقيق (التوليد / المشاركة)')}
-                  </th>
                   <th className="px-5 py-3 text-end text-xs font-semibold text-slate-500 uppercase">
                     {tr('Actions', 'إجراءات')}
                   </th>
@@ -808,9 +625,9 @@ const PrestatairesView: React.FC<PrestatairesProps> = ({ building }) => {
                   <tr key={p.id} className="hover:bg-slate-50">
                     <td className="px-5 py-3.5 whitespace-nowrap">
                       <div className="font-semibold text-slate-900">{p.name}</div>
-                      {p.ice && (
-                        <div className="text-xs text-slate-400 font-mono">ICE: {p.ice}</div>
-                      )}
+                      <div className="text-xs text-slate-400 font-mono">
+                        {p.ice ? `ICE: ${p.ice}` : p.rc ? `RC: ${p.rc}` : tr('Réf. fiscale optionnelle', 'مرجع ضريبي اختياري')}
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-xs">
                       <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 font-semibold">
@@ -828,56 +645,34 @@ const PrestatairesView: React.FC<PrestatairesProps> = ({ building }) => {
                       )}
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleManageCredentials(p)}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                          p.hasAccount
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                            : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                        }`}
-                      >
-                        {p.hasAccount
-                          ? tr('🔑 Voir Identifiants', '🔑 عرض بيانات الولوج')
-                          : tr('⚡ Générer Accès', '⚡ توليد حساب ولوج')}
-                      </button>
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-xs">
-                      {p.hasAccount ? (
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-slate-700">
-                            <span className="text-[11px] font-semibold text-slate-400">
-                              {tr('Généré :', 'التوليد :')}
-                            </span>
-                            <span className="font-mono text-[11px] font-semibold">
-                              {formatAuditTimestamp(p.credentialsCreatedAt, language)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-semibold text-slate-400">
-                              {tr('Partagé :', 'المشاركة :')}
-                            </span>
-                            {p.credentialsSharedAt ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
-                                <span>{formatAuditTimestamp(p.credentialsSharedAt, language)}</span>
-                                <span className="font-sans text-[10px] font-bold">
-                                  ({p.credentialsLastSharedMethod === 'pdf'
-                                    ? 'PDF'
-                                    : tr('Copié', 'نسخ')})
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
-                                {tr('Non partagé', 'لم تتم مشاركته')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 italic text-xs">
-                          {tr('Aucun identifiant généré', 'لم يتم توليد حساب')}
-                        </span>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleManageCredentials(p)}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                            p.hasAccount
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                              : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                          }`}
+                        >
+                          {p.hasAccount
+                            ? tr('🔑 Voir Identifiants', '🔑 عرض بيانات الولوج')
+                            : tr('⚡ Générer Accès', '⚡ توليد حساب ولوج')}
+                        </button>
+                        {p.hasAccount && (
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                              p.credentialsSharedAt
+                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {p.credentialsSharedAt
+                              ? tr('✓ Partagé', '✓ تمت المشاركة')
+                              : tr('À partager', 'بانتظار المشاركة')}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-end text-sm font-medium">
                       <div className="inline-flex items-center gap-2">

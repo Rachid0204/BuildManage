@@ -278,45 +278,5 @@ export const RESIDENT_GUIDES: UserGuideArticle[] = [
       },
     ],
   },
-  {
-    id: 'resident-marketplace',
-    role: 'resident',
-    categoryFr: 'Le Souk de la Résidence',
-    categoryAr: 'سوق الإقامة',
-    contextKeys: ['marketplace'],
-    estimatedMinutes: 2,
-    titleFr: 'Publier & Échanger sur Le Souk de la Résidence',
-    titleAr: 'النشر والبيع والتبادل في سوق الإقامة',
-    summaryFr:
-      'Vendez, donnez ou proposez un service de proximité entre voisins de confiance au sein de votre immeuble avec messagerie privée sécurisée.',
-    summaryAr:
-      'بع أو تبرع أو اقترح خدمات بين جيران إقامتك بكل ثقة مع رسائل خاصة آمنة.',
-    steps: [
-      {
-        titleFr: 'Publier une annonce (Vente, Don gratuit ou Service)',
-        titleAr: 'نشر إعلان جديد (بيع، تبرع مجاني أو خدمة)',
-        bodyFr:
-          'Ouvrez l’onglet « Le Souk », cliquez sur « Publier une annonce », renseignez le titre, la catégorie, le prix en MAD (0 MAD pour un don gratuit), ajoutez une photo et publiez.',
-        bodyAr:
-          'افتح تبويب «سوق الإقامة»، اضغط «نشر إعلان»، أدخل العنوان والفئة والسعر بالدرهم (0 درهم للتبرع المجاني) وأرفق صورة.',
-        screenshot: {
-          src: '/guides/screenshots/resident/marketplace.jpg',
-          altFr: 'Le Souk des Résidents permettant d’acheter, donner ou échanger entre voisins',
-          altAr: 'سوق الجيران للبيع والتبرع وتبادل الخدمات داخل الإقامة',
-          captionFr:
-            'Le Souk privé de la résidence : filtres par catégorie, prix en MAD et messagerie directe avec le vendeur.',
-          captionAr:
-            'السوق الخاص بالإقامة مع تصنيف حسب الفئة ومراسلة خاصة مع البائع.',
-        },
-      },
-      {
-        titleFr: 'Contacter un voisin en message privé et marquer comme Vendu',
-        titleAr: 'مراسلة الجار بشكل خاص وتحديث حالة الإعلان إلى «تم البيع»',
-        bodyFr:
-          'Cliquez sur « Contacter » sur une annonce pour ouvrir un fil de discussion privé entre vous et l’auteur (invisible dans le chat public). Une fois l’objet cédé, marquez votre annonce « Vendu / Clôturé ».',
-        bodyAr:
-          'اضغط «تواصل» لفتح محادثة خاصة وسرية مع صاحب الإعلان. بعد إتمام الاتفاق حدّث حالة إعلانك إلى «مباع / مغلق».',
-      },
-    ],
-  },
 ];
+

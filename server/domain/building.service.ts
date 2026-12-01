@@ -148,6 +148,9 @@ export function createBuildingService(context: DomainContext) {
       bankRib: coreBuilding.bankRib?.trim() || undefined,
       managerName: coreBuilding.managerName?.trim() || undefined,
       managerPhone: coreBuilding.managerPhone?.trim() || undefined,
+      ...((coreBuilding as any).disableCommunityChat !== undefined
+        ? { disableCommunityChat: Boolean((coreBuilding as any).disableCommunityChat) }
+        : {}),
       residents: [],
       apartments: generatedApts,
       announcements: [],
@@ -169,12 +172,17 @@ export function createBuildingService(context: DomainContext) {
         | 'name'
         | 'address'
         | 'city'
+        | 'postalCode'
+        | 'ice'
+        | 'rc'
         | 'monthlySyndicFees'
+        | 'totalTantiemes'
         | 'reserveFundRate'
         | 'bankName'
         | 'bankRib'
         | 'managerName'
         | 'managerPhone'
+        | 'disableCommunityChat'
       >
     > & {
       syncApartmentFees?: boolean;
@@ -183,7 +191,15 @@ export function createBuildingService(context: DomainContext) {
     const { syncApartmentFees, ...buildingUpdates } = updates;
     BuildingSchema.partial().parse(buildingUpdates);
     const normalizedUpdates: Record<string, any> = { ...buildingUpdates };
-    for (const optField of ['bankName', 'bankRib', 'managerName', 'managerPhone'] as const) {
+    for (const optField of [
+      'postalCode',
+      'ice',
+      'rc',
+      'bankName',
+      'bankRib',
+      'managerName',
+      'managerPhone',
+    ] as const) {
       if (optField in normalizedUpdates && typeof normalizedUpdates[optField] === 'string') {
         const trimmed = normalizedUpdates[optField].trim();
         normalizedUpdates[optField] = trimmed === '' ? undefined : trimmed;
@@ -197,6 +213,8 @@ export function createBuildingService(context: DomainContext) {
         const updatedBuilding: Building = {
           ...bld,
           ...normalizedUpdates,
+          totalTantiemes:
+            buildingUpdates.totalTantiemes ?? bld.totalTantiemes ?? 1000,
           reserveFundRate:
             buildingUpdates.reserveFundRate ?? getBuildingReserveRate(bld),
         };

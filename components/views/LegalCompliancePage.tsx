@@ -263,8 +263,8 @@ const LegalCompliancePage: React.FC<{ section: LegalSection }> = ({ section }) =
                 </li>
                 <li>
                   {tr(
-                    'Pièces & photos facultatives (Caméra / Galerie) : justificatifs de virement bancaire, photos d’incidents de maintenance et annonces du Souk des résidents, uniquement lorsque vous choisissez de les téléverser.',
-                    'الوثائق والصور الاختيارية (الكاميرا / المعرض): إثباتات التحويل البنكي، صور أعطاب الصيانة وإعلانات سوق الجيران، فقط عند اختياركم رفعها.',
+                    'Pièces & photos facultatives (Caméra / Galerie) : justificatifs de virement bancaire, documents de copropriété et photos d’incidents de maintenance, uniquement lorsque vous choisissez de les téléverser.',
+                    'الوثائق والصور الاختيارية (الكاميرا / المعرض): إثباتات التحويل البنكي، وثائق الملكية المشتركة وصور أعطاب الصيانة، فقط عند اختياركم رفعها.',
                   )}
                 </li>
                 <li>

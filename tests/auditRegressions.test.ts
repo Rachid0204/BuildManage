@@ -510,7 +510,7 @@ test('H8 & Reports: generateMonthlyCharges preserves periodName, skips archived 
   });
 
   const cmd = createCommandService(state);
-  const created = await cmd.runOperation(actor, 'generateMonthlyCharges', ['bld-1', { periodName: '2026-11' }], 'op-gen-2026-11');
+  const created = await cmd.runOperation(actor, 'generateMonthlyCharges', ['bld-1', 'cab-1', { periodName: '2026-11' }], 'op-gen-2026-11');
 
   assert.equal(created.length, 1, 'should only bill active resident apt-1 and ignore archived resident on apt-2');
   assert.equal(created[0].residentId, 'res-1');

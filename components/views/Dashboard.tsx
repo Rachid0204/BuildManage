@@ -151,59 +151,45 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
     };
   }, [building, ledgerTransactions, charges, proofs]);
 
-  const onboardingSteps = useMemo(() => {
-    const hasBuilding = true;
-    const hasApartments = apartmentsList.length > 0;
-    const hasResidents = residentsList.length > 0;
-    const hasCharges = charges.length > 0;
-    const completedCount = [hasBuilding, hasApartments, hasResidents, hasCharges].filter(
-      Boolean
-    ).length;
-
-    return {
-      completedCount,
-      isComplete: completedCount === 4,
-      steps: [
-        {
-          id: 'building',
-          done: hasBuilding,
-          label: tr('1. Immeuble & RIB configurés', '1. إعداد الإقامة والحساب البنكي'),
-          actionLabel: tr('Modifier', 'تعديل'),
-          path: '/buildings',
-        },
-        {
-          id: 'apartments',
-          done: hasApartments,
-          label: tr(
-            `2. Créer les lots & tantièmes (${apartmentsList.length})`,
-            `2. إنشاء الشقق والحصص العقارية (${apartmentsList.length})`
-          ),
-          actionLabel: tr('Gérer les lots', 'إدارة الشقق'),
-          path: '/apartments',
-        },
-        {
-          id: 'residents',
-          done: hasResidents,
-          label: tr(
-            `3. Inscrire les résidents & accès PDF (${residentsList.length})`,
-            `3. تسجيل السكان وبطاقات الولوج (${residentsList.length})`
-          ),
-          actionLabel: tr('Ajouter résident', 'إضافة ساكن'),
-          path: '/residents',
-        },
-        {
-          id: 'charges',
-          done: hasCharges,
-          label: tr(
-            `4. Émettre le 1er appel de fonds (${charges.length})`,
-            `4. إصدار أول طلب مساهمة (${charges.length})`
-          ),
-          actionLabel: tr('Ouvrir Comptabilité', 'فتح المحاسبة'),
-          path: '/financials',
-        },
-      ],
+  const expensesByCategory = useMemo(() => {
+    const reversedIds = new Set(
+      ledgerTransactions.map((tx: any) => tx.reversalOf).filter(Boolean),
+    );
+    const categoryTotals = new Map<string, number>();
+    let grandTotal = 0;
+    for (const tx of ledgerTransactions as any[]) {
+      if (isIncomeTransaction(tx)) continue;
+      if (tx.transferId || tx.reversalOf || reversedIds.has(tx.id)) continue;
+      const amt = Math.abs(Number(tx.amount) || 0);
+      if (amt <= 0) continue;
+      const cat = String(tx.category || 'other');
+      categoryTotals.set(cat, (categoryTotals.get(cat) || 0) + amt);
+      grandTotal += amt;
+    }
+    const labels: Record<string, { fr: string; ar: string }> = {
+      maintenance: { fr: 'Entretien & réparations', ar: 'الصيانة والإصلاحات' },
+      cleaning: { fr: 'Nettoyage & ménage', ar: 'النظافة' },
+      security: { fr: 'Gardiennage & sécurité', ar: 'الحراسة والأمن' },
+      elevator: { fr: 'Ascenseur', ar: 'المصعد' },
+      utility: { fr: 'Eau & électricité (parties communes)', ar: 'الماء والكهرباء المشتركة' },
+      salary: { fr: 'Salaires & charges sociales', ar: 'الأجور' },
+      insurance: { fr: 'Assurance immeuble', ar: 'التأمين' },
+      fees: { fr: 'Honoraires de gestion', ar: 'أتعاب التسيير' },
+      bank_fees: { fr: 'Frais bancaires', ar: 'مصاريف بنكية' },
+      legal: { fr: 'Frais juridiques & contentieux', ar: 'مصاريف قانونية' },
+      reserve: { fr: 'Travaux fonds de réserve', ar: 'أشغال صندوق الاحتياط' },
+      other: { fr: 'Autres dépenses', ar: 'مصاريف أخرى' },
     };
-  }, [apartmentsList.length, residentsList.length, charges.length, tr]);
+    return [...categoryTotals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([cat, amount]) => ({
+        category: cat,
+        label: tr(labels[cat]?.fr || cat, labels[cat]?.ar || cat),
+        amount,
+        sharePct: grandTotal > 0 ? Math.round((amount / grandTotal) * 100) : 0,
+      }));
+  }, [ledgerTransactions, tr]);
 
   const recentAnnouncements = announcementsList.slice(0, 3);
   const recentTransactions = ledgerTransactions.slice(0, 5);
@@ -312,71 +298,6 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
           </Button>
         </div>
       </div>
-
-      {/* Guided Onboarding Checklist for New Syndics / Buildings */}
-      {!onboardingSteps.isComplete && (
-        <Card className="border-2 border-teal-600/30 bg-gradient-to-r from-teal-950 to-slate-900 text-white p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <span className="text-[11px] font-mono uppercase tracking-widest text-teal-300 font-bold">
-                {tr('ASSISTANT DE DÉMARRAGE COPROPRIÉTÉ', 'دليل الإعداد السريع للملكية المشتركة')}
-              </span>
-              <h2 className="text-base sm:text-lg font-bold text-white mt-0.5">
-                {tr(
-                  `Configuration de la résidence ${building.name} (${onboardingSteps.completedCount}/4 étapes)`,
-                  `إعداد إقامة ${building.name} (${onboardingSteps.completedCount}/4 مراحل)`
-                )}
-              </h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-32 bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-teal-400 h-full transition-all duration-500"
-                  style={{ width: `${(onboardingSteps.completedCount / 4) * 100}%` }}
-                />
-              </div>
-              <span className="text-xs font-mono font-bold text-teal-300">
-                {Math.round((onboardingSteps.completedCount / 4) * 100)}%
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {onboardingSteps.steps.map((step) => (
-              <div
-                key={step.id}
-                className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
-                  step.done
-                    ? 'bg-emerald-950/40 border-emerald-700/50 text-emerald-100'
-                    : 'bg-slate-800/90 border-slate-700 text-white'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs font-bold leading-snug">{step.label}</span>
-                  <span
-                    className={`w-5 h-5 rounded-full text-xs flex items-center justify-center font-bold shrink-0 ${
-                      step.done ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300'
-                    }`}
-                  >
-                    {step.done ? '✓' : '•'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(step.path)}
-                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-bold text-center transition-colors ${
-                    step.done
-                      ? 'bg-white/10 hover:bg-white/20 text-white'
-                      : 'bg-teal-500 hover:bg-teal-400 text-slate-950'
-                  }`}
-                >
-                  {step.actionLabel} {language === 'ar' ? '←' : '→'}
-                </button>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -492,6 +413,57 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
                 </p>
               )}
             </div>
+          </Card>
+
+          <Card className="border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {tr('Dépenses par catégorie', 'توزيع المصاريف حسب الفئة')}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {tr(
+                    'Synthèse des charges réglées pour cette résidence',
+                    'ملخص المصاريف المسددة لهذه الإقامة',
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/financials')}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-900"
+              >
+                {tr('Détails', 'التفاصيل')} {language === 'ar' ? '←' : '→'}
+              </button>
+            </div>
+            {expensesByCategory.length > 0 ? (
+              <div className="space-y-3">
+                {expensesByCategory.map((item) => (
+                  <div key={item.category} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-slate-800 truncate">{item.label}</span>
+                      <span className="font-mono font-bold text-slate-900 shrink-0">
+                        {currencyFormatter.format(item.amount)}{' '}
+                        <span className="text-slate-400 font-normal">({item.sharePct}%)</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-teal-600 rounded-full transition-all"
+                        style={{ width: `${Math.max(4, item.sharePct)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500 py-4 text-center">
+                {tr(
+                  'Aucune dépense enregistrée sur cet immeuble.',
+                  'لا توجد مصاريف مسجلة لهذه العمارة بعد.',
+                )}
+              </p>
+            )}
           </Card>
 
           <Card className="border border-slate-200">

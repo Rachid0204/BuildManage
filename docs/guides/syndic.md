@@ -19,8 +19,7 @@ Immeubles, lots & tantièmes, comptabilité syndic, AG, maintenance, documents e
 11. [Annuaire Prestataires Agréés (ICE/RC/RIB) & Fiches d’Accès](#11-annuaire-prestataires-agrees-ice-rc-rib-fiches-d-acces)
 12. [Coffre-fort Documents & Contrôle de Visibilité](#12-coffre-fort-documents-controle-de-visibilite)
 13. [Annonces Officielles & Modération de la Messagerie](#13-annonces-officielles-moderation-de-la-messagerie)
-14. [Modérer Le Souk de la Résidence](#14-moderer-le-souk-de-la-residence)
-15. [Paramètres Cabinet, Rapports & Renouvellement SaaS (CMI, PayPal, RIB, Espèces & Factures PDF)](#15-parametres-cabinet-rapports-renouvellement-saas-cmi-paypal-rib-especes-factures-pdf)
+14. [Paramètres Cabinet, Rapports & Renouvellement SaaS (CMI, PayPal, RIB, Espèces & Factures PDF)](#14-parametres-cabinet-rapports-renouvellement-saas-cmi-paypal-rib-especes-factures-pdf)
 
 ---
 
@@ -325,25 +324,7 @@ Dans « Messagerie », répondez directement aux questions des habitants dans le
 
 ---
 
-## 14. Modérer Le Souk de la Résidence
-> **AR:** إدارة ومراقبة سوق الإقامة
-
-**Catégorie :** Archives & Communication · **Durée estimée :** ~2 min
-
-Supervisez les petites annonces publiées entre voisins, échangez en message privé avec un annonceur ou retirez une annonce non conforme.
-
-### Étapes pas à pas
-
-#### Étape 1 — Consulter les annonces actives et modérer si besoin
-
-Dans « Souk des Résidents », filtrez les annonces par catégorie ou statut. En tant que Syndic gestionnaire, vous pouvez clôturer ou supprimer une annonce inappropriée (les fils privés associés sont purgés proprement).
-
-![Vue Le Souk de la Résidence avec cartes d’annonces et outils de modération Syndic](../../public/guides/screenshots/syndic/marketplace.jpg)
-*Modération bienveillante du Souk interne de la copropriété.*
-
----
-
-## 15. Paramètres Cabinet, Rapports & Renouvellement SaaS (CMI, PayPal, RIB, Espèces & Factures PDF)
+## 14. Paramètres Cabinet, Rapports & Renouvellement SaaS (CMI, PayPal, RIB, Espèces & Factures PDF)
 > **AR:** إعدادات المكتب، التقارير وتجديد الاشتراك (CMI، PayPal، RIB، نقداً والفواتير PDF)
 
 **Catégorie :** Cabinet & Abonnement SaaS · **Durée estimée :** ~4 min

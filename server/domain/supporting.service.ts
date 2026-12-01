@@ -98,25 +98,29 @@ const addResident = async (residentData: Omit<Resident, 'id'>, generateCredentia
                 if (cleanedData.isOwner ? apt.ownerId : apt.tenantId)
                     throw new Error('Lot déjà occupé. Utilisez une affectation explicite du lot.');
             }
+            const shouldProvisionCredentials = Boolean(
+                generateCredentials && cleanedData.email && cleanedData.email.trim(),
+            );
             const nowIso = new Date().toISOString();
             const inviteExpiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
-            const inviteToken = generateCredentials
+            const inviteToken = shouldProvisionCredentials
                 ? `inv-${generateSecureRandomDigits(32).toLowerCase()}`
                 : undefined;
             const auditAction: CredentialAuditEntry['action'] = 'generated';
             const persistedResident: Resident = {
                 id: crypto.randomUUID(),
                 ...cleanedData,
-                hasAccount: !!generateCredentials,
-                invitationStatus: generateCredentials ? 'pending' : undefined,
+                email: (cleanedData.email || '').trim(),
+                hasAccount: shouldProvisionCredentials,
+                invitationStatus: shouldProvisionCredentials ? 'pending' : undefined,
                 invitationToken: inviteToken,
                 invitationCode: inviteToken,
-                invitationExpiresAt: generateCredentials ? inviteExpiresAt : undefined,
-                credentialsCreatedAt: generateCredentials ? nowIso : undefined,
-                credentialsAuditLog: generateCredentials
+                invitationExpiresAt: shouldProvisionCredentials ? inviteExpiresAt : undefined,
+                credentialsCreatedAt: shouldProvisionCredentials ? nowIso : undefined,
+                credentialsAuditLog: shouldProvisionCredentials
                     ? [{ action: auditAction, timestamp: nowIso }]
                     : [],
-                mustChangePassword: generateCredentials ? true : undefined,
+                mustChangePassword: shouldProvisionCredentials ? true : undefined,
             };
             delete (persistedResident as any).generatedPassword;
             bld.residents.push(persistedResident);
@@ -131,7 +135,7 @@ const addResident = async (residentData: Omit<Resident, 'id'>, generateCredentia
                     }
                 }
             }
-            if (generateCredentials && inviteToken) {
+            if (shouldProvisionCredentials && inviteToken) {
                 saveResidentCredentialAccount(persistedResident, inviteToken);
             }
             setLocalItem(STORAGE_KEYS.SYNDICS, syndics);
@@ -866,6 +870,7 @@ const addAnnouncement = async (buildingId: string, announcementData: {
     title: string;
     content: string;
     priority?: 'normal' | 'urgent';
+    category?: Announcement['category'];
 }): Promise<Announcement> => {
 
     const newAnn: Announcement = {
@@ -874,6 +879,7 @@ const addAnnouncement = async (buildingId: string, announcementData: {
         content: announcementData.content,
         date: new Date().toISOString(),
         priority: announcementData.priority || 'normal',
+        ...(announcementData.category ? { category: announcementData.category } : {}),
     };
     const syndics = getLocalItem<Syndic[]>(STORAGE_KEYS.SYNDICS, []);
     for (const s of syndics) {
