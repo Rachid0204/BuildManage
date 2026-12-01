@@ -1,15 +1,16 @@
 import Form, { FormNotice } from '../common/Form';
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import Modal from "../common/Modal";
 import Button from "../common/Button";
 import { useI18n } from "../../hooks/useI18n";
-import { submitPaymentProof } from "../../firebase/services";
+import { submitPaymentProof, submitPaymentProofsBatch } from "../../firebase/services";
 import type {
   Apartment,
   Building,
   Charge,
   PaymentMethod,
+  PaymentProof,
   Resident,
 } from "../../types";
 
@@ -22,6 +23,8 @@ interface Props {
   resident?: Resident;
   apartment?: Apartment;
   pendingProofAmount?: number;
+  availableCharges?: Charge[];
+  allProofs?: PaymentProof[];
 }
 
 const receiptTypes = [
@@ -40,6 +43,8 @@ export default function ResidentPaymentModal({
   resident,
   apartment,
   pendingProofAmount = 0,
+  availableCharges,
+  allProofs,
 }: Props) {
   const { tr } = useI18n();
   const formId = useId();
@@ -51,9 +56,37 @@ export default function ResidentPaymentModal({
   const [method, setMethod] = useState<PaymentMethod>("virement");
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
+  const [selectedChargeIds, setSelectedChargeIds] = useState<string[]>([]);
   const [receipt, setReceipt] = useState<File | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const submittableCharges = useMemo(() => {
+    if (!availableCharges || !resident) return [];
+    return availableCharges
+      .filter((c) => c.residentId === resident.id && c.status !== "paid")
+      .map((c) => {
+        const pendingCents =
+          c.id === charge?.id && !allProofs
+            ? Math.round((pendingProofAmount || 0) * 100)
+            : (allProofs || [])
+                .filter((p) => p.chargeId === c.id && p.status === "pending")
+                .reduce((s, p) => s + Math.round((p.amount || 0) * 100), 0);
+        const remCents = Math.max(
+          0,
+          Math.round((c.amount || 0) * 100) -
+            Math.round((c.paidAmount || 0) * 100) -
+            pendingCents,
+        );
+        return {
+          charge: c,
+          remainingCents: remCents,
+          remainingMad: remCents / 100,
+        };
+      })
+      .filter((item) => item.remainingCents > 0);
+  }, [availableCharges, allProofs, resident, charge?.id, pendingProofAmount]);
+
   const remainingCents = Math.max(
     0,
     Math.round((charge?.amount || 0) * 100) -
@@ -61,6 +94,17 @@ export default function ResidentPaymentModal({
       Math.round((pendingProofAmount || 0) * 100),
   );
   const remaining = remainingCents / 100;
+
+  const isBatchMode = selectedChargeIds.length >= 2;
+  const groupedSelectedItems = useMemo(
+    () => submittableCharges.filter((item) => selectedChargeIds.includes(item.charge.id)),
+    [submittableCharges, selectedChargeIds],
+  );
+  const groupedTotalMad = useMemo(
+    () =>
+      groupedSelectedItems.reduce((sum, item) => sum + item.remainingCents, 0) / 100,
+    [groupedSelectedItems],
+  );
 
   const submission = useMutation({
     mutationFn: async () => {
@@ -78,6 +122,21 @@ export default function ResidentPaymentModal({
           );
         reader.readAsDataURL(receipt!);
       });
+      if (isBatchMode && groupedSelectedItems.length >= 2) {
+        return submitPaymentProofsBatch({
+          buildingId: building!.id,
+          allocations: groupedSelectedItems.map((item) => ({
+            chargeId: item.charge.id,
+            amount: item.remainingMad,
+          })),
+          paymentMethod: method,
+          bankName,
+          referenceNumber: reference.trim(),
+          bankTransactionDate: bankTransactionDate || undefined,
+          receiptNote: note.trim(),
+          receiptUrl,
+        });
+      }
       return submitPaymentProof({
         chargeId: charge!.id,
         buildingId: building!.id,
@@ -113,11 +172,30 @@ export default function ResidentPaymentModal({
     setNote("");
     setReceipt(null);
     setReceiptError(null);
+    setSelectedChargeIds(charge?.id ? [charge.id] : []);
     if (receiptInput.current) receiptInput.current.value = "";
     setAmount(remaining.toFixed(2));
     setError(null);
     submission.reset();
   }, [isOpen, charge?.id]);
+
+  const toggleGroupedCharge = (targetChargeId: string) => {
+    if (targetChargeId === charge?.id) return;
+    setSelectedChargeIds((prev) => {
+      const next = prev.includes(targetChargeId)
+        ? prev.filter((id) => id !== targetChargeId)
+        : [...prev, targetChargeId];
+      if (next.length >= 2) {
+        const sumCents = submittableCharges
+          .filter((item) => next.includes(item.charge.id))
+          .reduce((s, item) => s + item.remainingCents, 0);
+        setAmount((sumCents / 100).toFixed(2));
+      } else {
+        setAmount(remaining.toFixed(2));
+      }
+      return next;
+    });
+  };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -144,19 +222,21 @@ export default function ResidentPaymentModal({
           "يرجى إدخال مرجع الأداء.",
         ),
       );
-    const value = Number(amount);
-    if (
-      !Number.isFinite(value) ||
-      value <= 0 ||
-      Math.round(value * 100) > Math.round(remaining * 100) ||
-      Math.abs(value * 100 - Math.round(value * 100)) > 0.000001
-    )
-      return setError(
-        tr(
-          "Saisissez un montant positif ne dépassant pas le solde restant, avec deux décimales maximum.",
-          "أدخل مبلغاً موجباً لا يتجاوز الرصيد المتبقي، بمنزلتين عشريتين كحد أقصى.",
-        ),
-      );
+    if (!isBatchMode) {
+      const value = Number(amount);
+      if (
+        !Number.isFinite(value) ||
+        value <= 0 ||
+        Math.round(value * 100) > Math.round(remaining * 100) ||
+        Math.abs(value * 100 - Math.round(value * 100)) > 0.000001
+      )
+        return setError(
+          tr(
+            "Saisissez un montant positif ne dépassant pas le solde restant, avec deux décimales maximum.",
+            "أدخل مبلغاً موجباً لا يتجاوز الرصيد المتبقي، بمنزلتين عشريتين كحد أقصى.",
+          ),
+        );
+    }
     if (!receipt) {
       const message = tr(
         "Veuillez joindre votre justificatif de paiement.",
@@ -213,6 +293,44 @@ export default function ResidentPaymentModal({
             {charge?.description} — {tr("Solde restant :", "الرصيد المتبقي:")}{" "}
             {remaining.toFixed(2)} MAD
           </p>
+          {submittableCharges.length >= 2 && (
+            <div className="p-3 rounded-lg bg-teal-50/70 border border-teal-200 space-y-2 text-xs">
+              <p className="font-bold text-teal-950">
+                {tr(
+                  "Un seul virement pour plusieurs échéances ? Cochez les appels concernés :",
+                  "تحويل واحد لعدة استحقاقات؟ حدد المساهمات المعنية:",
+                )}
+              </p>
+              <div className="max-h-32 overflow-y-auto space-y-1">
+                {submittableCharges.map((item) => {
+                  const checked = selectedChargeIds.includes(item.charge.id);
+                  const isPrimary = item.charge.id === charge?.id;
+                  return (
+                    <label
+                      key={item.charge.id}
+                      className="flex items-center justify-between gap-2 p-1.5 rounded bg-white border border-teal-100 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isPrimary}
+                          onChange={() => toggleGroupedCharge(item.charge.id)}
+                          className="rounded border-slate-300 text-teal-700"
+                        />
+                        <span className="font-medium text-slate-800">
+                          {item.charge.period || item.charge.description}
+                        </span>
+                      </span>
+                      <span className="font-mono font-bold text-teal-900">
+                        {item.remainingMad.toFixed(2)} MAD
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <FormNotice message={error} />
           <div>
             <label
@@ -225,12 +343,13 @@ export default function ResidentPaymentModal({
               id={`${formId}-amount`}
               type="number"
               min="0.01"
-              max={remaining}
+              max={isBatchMode ? groupedTotalMad : remaining}
               step="0.01"
               required
-              value={amount}
+              readOnly={isBatchMode}
+              value={isBatchMode ? groupedTotalMad.toFixed(2) : amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full p-2 border rounded"
+              className={`w-full p-2 border rounded ${isBatchMode ? "bg-slate-100 font-mono font-bold" : ""}`}
             />
           </div>
           <div>

@@ -207,6 +207,10 @@ export const generatePvAgPDF = (ag: AssembleeGenerale, building: Building, syndi
   doc.text(sanitizePdfText(`Lieu de réunion : ${ag.location || '—'}`), 14, y + 5.5);
   doc.text(sanitizePdfText(`Président de séance : ${ag.presidentName || 'Élu en séance'}`), 14, y + 11);
   doc.text(sanitizePdfText(`Secrétaire de séance : ${ag.secretaryName || syndic?.name || 'Le Syndic'}`), 14, y + 16.5);
+  if (ag.scrutineerName?.trim()) {
+    doc.text(sanitizePdfText(`Scrutateur / Assesseur : ${ag.scrutineerName.trim()}`), 14, y + 22);
+    y += 5.5;
+  }
 
   // Quorum section
   y += 24;
@@ -2927,6 +2931,170 @@ export const generateSubscriptionInvoicePDF = (
   return doc;
 };
 
+/**
+ * Generates an official Attestation de Quitus de Charges de Copropriété (Notaire / Adoul)
+ * certifying that the seller is clear of all due copropriété charges on the transferred lot.
+ */
+export const generateQuitusPDF = (
+  building: Building,
+  apartment: Apartment,
+  seller: Resident | { name: string; email?: string; phone?: string },
+  syndic?: Syndic,
+  options?: { buyerName?: string; reference?: string; issuedDate?: string },
+) => {
+  const doc = new jsPDF();
+  const legal = getActiveLegalFramework();
+  const issuedDateStr = options?.issuedDate
+    ? new Date(options.issuedDate).toLocaleDateString('fr-MA')
+    : new Date().toLocaleDateString('fr-MA');
+  const refCode =
+    options?.reference ||
+    `QUITUS-${new Date().getFullYear()}-${String(apartment.number || apartment.id).replace(/[^A-Za-z0-9]/g, '')}`;
 
+  // Header banner
+  doc.setFillColor(15, 118, 110);
+  doc.rect(0, 0, 210, 36, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text(sanitizePdfText('ATTESTATION DE QUITUS DE COPROPRIÉTÉ'), 14, 17);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(
+    sanitizePdfText(`Mainlevée / Mutation de Lot — ${legal.citations.statuteShortFr}`),
+    14,
+    25,
+  );
+  doc.setFont('helvetica', 'bold');
+  doc.text(sanitizePdfText(`Réf. : ${refCode}`), 196, 17, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.text(sanitizePdfText(`Date : ${issuedDateStr}`), 196, 25, { align: 'right' });
 
+  let y = 48;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text(sanitizePdfText(syndic?.name || 'Syndicat des Copropriétaires'), 14, y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  y += 6;
+  doc.text(
+    sanitizePdfText(
+      `Résidence / Immeuble : ${building.name} — ${building.address || ''}${building.city ? `, ${building.city}` : ''}`,
+    ),
+    14,
+    y,
+  );
+  if (syndic?.ice || building.ice) {
+    y += 5.5;
+    doc.text(sanitizePdfText(`ICE : ${building.ice || syndic?.ice}`), 14, y);
+  }
 
+  // Lot & Seller card
+  y += 12;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(14, y, 182, options?.buyerName ? 38 : 31, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 118, 110);
+  doc.text(sanitizePdfText('IDENTIFICATION DU LOT ET DU CÉDANT'), 19, y + 7);
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(
+    sanitizePdfText(
+      `Lot privatif : N° ${apartment.number} (Étage ${apartment.floor ?? 0} · Quote-part : ${apartment.tantiemes ?? 100} / ${building.totalTantiemes ?? 1000} tantièmes)`,
+    ),
+    19,
+    y + 14.5,
+  );
+  doc.text(
+    sanitizePdfText(`Copropriétaire cédant (Vendeur) : ${seller.name}`),
+    19,
+    y + 21.5,
+  );
+  doc.text(
+    sanitizePdfText(`Solde exigible arrêté au ${issuedDateStr} : 0,00 MAD (Zéro dirham)`),
+    19,
+    y + 28,
+  );
+  if (options?.buyerName) {
+    doc.text(
+      sanitizePdfText(`Acquéreur déclaré : ${options.buyerName}`),
+      19,
+      y + 34.5,
+    );
+    y += 7;
+  }
+
+  y += 42;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(30, 41, 59);
+  const bodyParagraphs = [
+    `Je soussigné(e), ${building.managerName || syndic?.name || 'Le Syndic en exercice'}, agissant en qualité de Syndic de la copropriété « ${building.name} », certifie et atteste par la présente que M./Mme ${seller.name}, propriétaire du lot privatif N° ${apartment.number}, est entièrement à jour du règlement de l'ensemble de ses charges courantes et exceptionnelles de copropriété arrêtées à la date du ${issuedDateStr}.`,
+    `En conséquence, le Syndicat des Copropriétaires délivre le présent QUITUS DE CHARGES (solde débiteur : 0,00 MAD) conformément aux dispositions de : ${legal.citations.statuteFullTitleFr}.`,
+    `La présente attestation est délivrée à l'intéressé(e) pour servir et valoir ce que de droit, notamment auprès de Maître le Notaire ou des Adouls dans le cadre de la mutation de propriété dudit lot.`,
+  ];
+
+  for (const paragraph of bodyParagraphs) {
+    const lines = doc.splitTextToSize(sanitizePdfText(paragraph), 180);
+    for (const line of lines) {
+      doc.text(line, 14, y);
+      y += 5.5;
+    }
+    y += 4;
+  }
+
+  // Stamp & Signature box
+  y += 8;
+  doc.setDrawColor(16, 185, 129);
+  doc.setFillColor(236, 253, 245);
+  doc.roundedRect(14, y, 80, 22, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(4, 120, 87);
+  doc.text(sanitizePdfText('SITUATION COMPTABLE : LIBRE DE TOUTE DETTE'), 54, y + 9, {
+    align: 'center',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(sanitizePdfText('Solde exigible : 0,00 MAD'), 54, y + 16, { align: 'center' });
+
+  doc.setDrawColor(148, 163, 184);
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(116, y, 80, 32, 2, 2, 'FD');
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(sanitizePdfText('Cachet et Signature du Syndic'), 156, y + 7, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(
+    sanitizePdfText(`Fait à ${building.city || syndic?.city || 'Casablanca'}, le ${issuedDateStr}`),
+    156,
+    y + 27,
+    { align: 'center' },
+  );
+
+  // Footer
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    sanitizePdfText(
+      `${syndic?.name || 'Syndicat des Copropriétaires'} · ${building.name} · ${legal.citations.regimeBadgeFr}`,
+    ),
+    105,
+    284,
+    { align: 'center' },
+  );
+
+  const safeLot = sanitizePdfText(String(apartment.number || apartment.id)).replace(
+    /[^A-Za-z0-9_-]/g,
+    '_',
+  );
+  void saveOrSharePdf(doc, `Quitus_Lot_${safeLot}_${new Date().toISOString().slice(0, 10)}.pdf`);
+  return doc;
+};

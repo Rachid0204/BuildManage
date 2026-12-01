@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { Building, Apartment, Resident } from '../../types';
+import type { Building, Apartment, Resident, Syndic } from '../../types';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
@@ -8,6 +8,8 @@ import { useI18n } from '../../hooks/useI18n';
 import { PlusIcon, PencilIcon, TrashIcon, DocumentsIcon } from '../icons/IconComponents';
 import { exportApartmentsPDF, exportApartmentsCSV } from '../../services/pdfOnDemand';
 import { assignApartmentOwner } from '../../firebase/services';
+import ImportCoproprieteModal from './apartments/ImportCoproprieteModal';
+import MutationLotModal from './apartments/MutationLotModal';
 
 type ApartmentModalProps = {
   isOpen: boolean;
@@ -930,6 +932,7 @@ const BulkApartmentModal: React.FC<BulkApartmentModalProps> = ({
 
 type ApartmentsProps = {
   building: Building;
+  syndic?: Syndic;
   residents: Resident[];
   onAddApartment: (apartment: Omit<Apartment, 'id' | 'buildingId'>) => Promise<unknown> | void;
   onAddApartmentsBulk?: (apartments: Omit<Apartment, 'id' | 'buildingId'>[]) => Promise<unknown> | void;
@@ -940,6 +943,7 @@ type ApartmentsProps = {
 
 const Apartments: React.FC<ApartmentsProps> = ({
   building,
+  syndic,
   residents,
   onAddApartment,
   onAddApartmentsBulk,
@@ -951,6 +955,8 @@ const Apartments: React.FC<ApartmentsProps> = ({
   const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [mutationApartment, setMutationApartment] = useState<Apartment | null>(null);
   const [selectedApartmentId, setSelectedApartmentId] = useState<string | null>(null);
   const [deletingApartment, setDeletingApartment] = useState<Apartment | null>(null);
 
@@ -1006,6 +1012,22 @@ const Apartments: React.FC<ApartmentsProps> = ({
 
   return (
     <div className="space-y-6">
+      <ImportCoproprieteModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        building={building}
+        existingApartments={activeApartments}
+      />
+
+      <MutationLotModal
+        isOpen={Boolean(mutationApartment)}
+        onClose={() => setMutationApartment(null)}
+        building={building}
+        syndic={syndic}
+        apartment={mutationApartment}
+        residents={activeResidents}
+      />
+
       <ApartmentModal
         isOpen={isModalOpen}
         onClose={() => {
@@ -1129,6 +1151,13 @@ const Apartments: React.FC<ApartmentsProps> = ({
           >
             <span>⬇ CSV</span>
           </Button>
+          <Button
+            variant="secondary"
+            onClick={() => setIsImportModalOpen(true)}
+            className="flex items-center gap-1.5 text-xs sm:text-sm border-teal-200 text-teal-800 hover:bg-teal-50"
+          >
+            <span>📥 {tr('Importer Excel / CSV', 'استيراد Excel / CSV')}</span>
+          </Button>
           {onAddApartmentsBulk && (
             <Button
               variant="secondary"
@@ -1236,6 +1265,14 @@ const Apartments: React.FC<ApartmentsProps> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
+                  onClick={() => setMutationApartment(apartment)}
+                  className="px-2 py-1 text-[11px] font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg min-h-[36px]"
+                  title={tr('Vente / Mutation & Quitus', 'البيع / نقل الملكية وإبراء الذمة')}
+                >
+                  {tr('Quitus', 'إبراء')}
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleEdit(apartment)}
                   className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 min-w-[40px] min-h-[40px] flex items-center justify-center"
                   title={tr('Modifier', 'تعديل')}
@@ -1338,6 +1375,14 @@ const Apartments: React.FC<ApartmentsProps> = ({
                     {apartment.monthlyFees} MAD
                   </td>
                   <td className="px-4 py-2 text-end space-x-1.5 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => setMutationApartment(apartment)}
+                      className="px-2 py-0.5 text-[11px] font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded transition-colors"
+                      title={tr('Vente / Mutation & Quitus', 'البيع / نقل الملكية وإبراء الذمة')}
+                    >
+                      {tr('Vente / Quitus', 'بيع / إبراء')}
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleEdit(apartment)}

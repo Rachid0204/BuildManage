@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Building, Charge, Invoice, Quittance, Syndic } from '../../../../types';
 import Card from '../../../common/Card';
 import Button from '../../../common/Button';
-import { QuittanceIcon } from '../../../icons/IconComponents';
+import { QuittanceIcon, WhatsAppIcon } from '../../../icons/IconComponents';
 import {
   createInvoiceForResident,
   generateQuittanceForCharge,
@@ -16,6 +16,11 @@ import {
 import { isChargeEffectivelyOverdue } from '../../../../shared/moroccoDate';
 import { useI18n } from '../../../../hooks/useI18n';
 import { useToast } from '../../../common/Toast';
+import {
+  buildChargeNoticeWhatsApp,
+  normalizeMoroccanWhatsAppNumber,
+  openWhatsAppChat,
+} from '../../../../utils/whatsapp';
 import { currencyFormatter } from '../financeConstants';
 import type { ResidentStatementRow } from '../financeReportExport';
 
@@ -274,6 +279,31 @@ const ChargesTab: React.FC<ChargesTabProps> = ({
                     >
                       {tr('Avis PDF', 'إشعار PDF')}
                     </button>
+                    {charge.status !== 'paid' && res && normalizeMoroccanWhatsAppNumber(res.phone) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const msg = buildChargeNoticeWhatsApp({
+                            residentName: res.name,
+                            buildingName: building.name,
+                            lotLabel: `Lot ${apt?.number || ''}`.trim(),
+                            periodLabel: charge.period || charge.description || 'Cotisation',
+                            amountFormatted: currencyFormatter.format(remainingCents / 100),
+                            dueDateLabel: new Date(charge.dueDate).toLocaleDateString(
+                              isAr ? 'ar-MA' : 'fr-MA',
+                            ),
+                            bankRib: building.bankRib || syndic?.rib,
+                            syndicName: syndic?.name,
+                            isAr,
+                          });
+                          openWhatsAppChat(res.phone, msg);
+                        }}
+                        className="min-h-[36px] px-2.5 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold flex items-center gap-1"
+                      >
+                        <WhatsAppIcon />
+                        <span>WhatsApp</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -420,6 +450,32 @@ const ChargesTab: React.FC<ChargesTabProps> = ({
                           >
                             {tr('Avis', 'إشعار')}
                           </button>
+                          {charge.status !== 'paid' && res && normalizeMoroccanWhatsAppNumber(res.phone) && (
+                            <button
+                              type="button"
+                              title={tr('Envoyer avis WhatsApp', 'إرسال إشعار عبر واتساب')}
+                              onClick={() => {
+                                const msg = buildChargeNoticeWhatsApp({
+                                  residentName: res.name,
+                                  buildingName: building.name,
+                                  lotLabel: `Lot ${apt?.number || ''}`.trim(),
+                                  periodLabel: charge.period || charge.description || 'Cotisation',
+                                  amountFormatted: currencyFormatter.format(remainingCents / 100),
+                                  dueDateLabel: new Date(charge.dueDate).toLocaleDateString(
+                                    isAr ? 'ar-MA' : 'fr-MA',
+                                  ),
+                                  bankRib: building.bankRib || syndic?.rib,
+                                  syndicName: syndic?.name,
+                                  isAr,
+                                });
+                                openWhatsAppChat(res.phone, msg);
+                              }}
+                              className="px-2 py-0.5 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded flex items-center gap-1 shrink-0"
+                            >
+                              <WhatsAppIcon />
+                              <span>WA</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

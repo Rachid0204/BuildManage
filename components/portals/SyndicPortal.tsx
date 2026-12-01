@@ -404,6 +404,7 @@ const SyndicPortal: React.FC = () => {
                   <Apartments
                     key={selectedBuilding.id}
                     building={selectedBuilding}
+                    syndic={syndic || undefined}
                     residents={selectedBuilding.residents}
                     onAddApartment={handleAddApartment}
                     onAddApartmentsBulk={handleAddApartmentsBulk}

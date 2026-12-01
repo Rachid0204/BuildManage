@@ -7,10 +7,16 @@ import Button from '../common/Button';
 import Modal from '../common/Modal';
 import { PlusIcon, TrashIcon, DocumentsIcon } from '../icons/IconComponents';
 import { useI18n } from '../../hooks/useI18n';
-import { uploadDocument, deleteDocument, openAuthenticatedUpload } from '../../firebase/services';
+import {
+  uploadDocument,
+  deleteDocument,
+  openAuthenticatedUpload,
+  getAssembleesGeneralesForBuilding,
+} from '../../firebase/services';
 import {
   generateArchiveDocumentPDFBlobUrl,
   downloadArchiveDocumentPDF,
+  generatePvAgPDF,
 } from '../../services/pdfOnDemand';
 import { useToast } from '../common/Toast';
 
@@ -97,6 +103,19 @@ const Documents: React.FC<{
   }, [previewDoc]);
 
   const handleDownloadDoc = async (docItem: Document) => {
+    if (docItem.url && docItem.url.startsWith('#pv-ag:')) {
+      const agId = docItem.url.slice('#pv-ag:'.length);
+      const agList = await getAssembleesGeneralesForBuilding(building.id);
+      const targetAg = agList.find((a) => a.id === agId);
+      if (targetAg) {
+        await generatePvAgPDF(targetAg, building);
+        showToast(
+          tr(`Téléchargement de « ${docItem.name} » lancé.`, `تم بدء تحميل « ${docItem.name} ».`),
+          'info',
+        );
+        return;
+      }
+    }
     if (docItem.url && docItem.url.startsWith('/api/uploads/')) {
       await openAuthenticatedUpload(docItem.url, docItem.name);
     } else if (

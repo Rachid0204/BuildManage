@@ -1364,6 +1364,7 @@ async function runOperation(
       "saveAssembleeGenerale",
       "toggleAGVoting",
       "recordAGVote",
+      "recordAGShowOfHands",
       "updateAGAttendee",
       "generateChargesFromAGResolution",
     ].includes(operation)
@@ -1563,7 +1564,14 @@ async function runOperation(
       actor.role === "resident"
         ? ["description", "photos", "photoUrl"]
         : actor.role === "provider"
-          ? ["status", "photos", "photoUrl", "estimatedCompletionDate"]
+          ? [
+              "status",
+              "photos",
+              "photoUrl",
+              "estimatedCompletionDate",
+              "providerProposedCost",
+              "providerInvoiceRef",
+            ]
           : [
               "description",
               "status",
@@ -1573,6 +1581,8 @@ async function runOperation(
               "estimatedCompletionDate",
               "cost",
               "invoiceRef",
+              "providerProposedCost",
+              "providerInvoiceRef",
               "photos",
               "photoUrl",
               "syndicNotes",
@@ -1581,6 +1591,21 @@ async function runOperation(
       Object.keys(object(args[1])).every((k) => fields.includes(k)),
       "Champ de suivi protégé.",
     );
+    if ("providerProposedCost" in args[1]) {
+      if (args[1].providerProposedCost === null || args[1].providerProposedCost === "") {
+        args[1].providerProposedCost = null;
+      } else if (args[1].providerProposedCost !== undefined) {
+        check(cents(args[1].providerProposedCost) >= 0, "Montant proposé invalide.", 400);
+        args[1].providerProposedCost = cents(args[1].providerProposedCost) / 100;
+      }
+    }
+    if ("providerInvoiceRef" in args[1]) {
+      if (args[1].providerInvoiceRef === null || String(args[1].providerInvoiceRef).trim() === "") {
+        args[1].providerInvoiceRef = "";
+      } else {
+        args[1].providerInvoiceRef = z.string().trim().max(120).parse(args[1].providerInvoiceRef);
+      }
+    }
     if ("priority" in args[1] && args[1].priority !== undefined) {
       args[1].priority = z.enum(ALLOWED_MAINTENANCE_PRIORITIES).parse(args[1].priority);
     }
@@ -1949,6 +1974,445 @@ async function runOperation(
         "Statut invalide.",
         400,
       );
+  } else if (operation === "importCoproprieteBatch") {
+    const input = object(args[0]);
+    b = buildingFor(actor, str(input.buildingId));
+    buildingId = b.id;
+    canWrite(actor, b);
+    const rawRows = z.array(z.any()).min(1).max(300).parse(input.rows);
+
+    const ImportRowSchema = z.object({
+      number: z.string().trim().min(1).max(40),
+      floor: z.number().int().min(-5).max(200),
+      area: z.number().positive().max(100000),
+      tantiemes: z.number().nonnegative().max(1000000),
+      monthlyFees: z.number().nonnegative().max(1000000).optional(),
+      coproType: z
+        .enum(["apartment", "duplex", "villa", "commercial", "parking", "box", "bureau"])
+        .optional(),
+      ownerName: z.string().trim().max(160).optional(),
+      ownerPhone: z.string().trim().max(40).optional(),
+      ownerEmail: z.string().trim().max(160).optional(),
+      ownerCin: z.string().trim().max(30).optional(),
+      tenantName: z.string().trim().max(160).optional(),
+      tenantPhone: z.string().trim().max(40).optional(),
+      tenantEmail: z.string().trim().max(160).optional(),
+      openingArrearsAmount: z.number().nonnegative().max(10000000).optional(),
+      openingArrearsPeriod: z.string().trim().max(120).optional(),
+    });
+
+    const parsedRows = rawRows.map((row) => ImportRowSchema.parse(row));
+    const existingLotNumbers = new Set(
+      (b.apartments || [])
+        .filter((a: any) => !a.archivedAt)
+        .map((a: any) => String(a.number).trim().toLowerCase()),
+    );
+    const batchLotNumbers = new Set<string>();
+    for (const row of parsedRows) {
+      const normNum = row.number.toLowerCase();
+      check(
+        !existingLotNumbers.has(normNum),
+        `Le lot « ${row.number} » existe déjà dans cet immeuble.`,
+        409,
+      );
+      check(
+        !batchLotNumbers.has(normNum),
+        `Numéro de lot en double dans l'import : « ${row.number} ».`,
+        400,
+      );
+      batchLotNumbers.add(normNum);
+      if (row.ownerEmail && row.ownerEmail !== "") {
+        z.string().email("Email propriétaire invalide.").parse(row.ownerEmail);
+      }
+      if (row.tenantEmail && row.tenantEmail !== "") {
+        z.string().email("Email locataire invalide.").parse(row.tenantEmail);
+      }
+      if (row.openingArrearsAmount && cents(row.openingArrearsAmount) > 0) {
+        check(
+          Boolean(row.ownerName && row.ownerName.length >= 2),
+          `Renseignez le propriétaire du lot « ${row.number} » pour importer un arriéré initial.`,
+          400,
+        );
+      }
+    }
+
+    b.apartments = b.apartments || [];
+    b.residents = b.residents || [];
+    const charges = (transactionState.syndik_prod_charges_v1 ??= []);
+    const nowIso = new Date().toISOString();
+    const defaultArrearsPeriod = `${new Date().getUTCFullYear() - 1}-12`;
+
+    let createdLotsCount = 0;
+    let createdResidentsCount = 0;
+    let createdArrearsCount = 0;
+
+    const findOrCreateBuildingResident = (params: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      cin?: string;
+      isOwner: boolean;
+      apartmentId: string;
+    }): string | null => {
+      const cleanName = (params.name || "").trim();
+      if (cleanName.length < 2) return null;
+      const cleanEmail = (params.email || "").trim().toLowerCase();
+      const cleanPhone = (params.phone || "").trim() || "0600000000";
+      const cleanCin = (params.cin || "").trim() || undefined;
+
+      const existing = b.residents.find((r: any) => {
+        if (r.archivedAt || Boolean(r.isOwner) !== params.isOwner) return false;
+        if (cleanEmail && String(r.email || "").trim().toLowerCase() === cleanEmail) {
+          return true;
+        }
+        if (cleanCin && String(r.cin || "").trim().toLowerCase() === cleanCin.toLowerCase()) {
+          return true;
+        }
+        return (
+          r.name.trim().toLowerCase() === cleanName.toLowerCase() &&
+          String(r.phone || "").replace(/\D/g, "") === cleanPhone.replace(/\D/g, "")
+        );
+      });
+      if (existing) return existing.id;
+
+      if (cleanEmail) {
+        check(
+          !b.residents.some(
+            (r: any) =>
+              !r.archivedAt &&
+              String(r.email || "").trim().toLowerCase() === cleanEmail,
+          ),
+          `L'email « ${cleanEmail} » est déjà associé à un autre rôle dans cet immeuble.`,
+          409,
+        );
+      }
+
+      const newResId = `res-${randomUUID().slice(0, 8)}`;
+      b.residents.push({
+        id: newResId,
+        syndicId: b.syndicId,
+        buildingId: b.id,
+        apartmentId: params.apartmentId,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        ...(cleanCin ? { cin: cleanCin } : {}),
+        isOwner: params.isOwner,
+        hasAccount: false,
+      });
+      createdResidentsCount += 1;
+      return newResId;
+    };
+
+    for (const row of parsedRows) {
+      const aptId = `apt-${randomUUID().slice(0, 8)}`;
+      const ownerId = findOrCreateBuildingResident({
+        name: row.ownerName,
+        phone: row.ownerPhone,
+        email: row.ownerEmail,
+        cin: row.ownerCin,
+        isOwner: true,
+        apartmentId: aptId,
+      });
+      const tenantId = findOrCreateBuildingResident({
+        name: row.tenantName,
+        phone: row.tenantPhone,
+        email: row.tenantEmail,
+        isOwner: false,
+        apartmentId: aptId,
+      });
+
+      const newApt = {
+        id: aptId,
+        buildingId: b.id,
+        number: row.number,
+        floor: row.floor,
+        area: row.area,
+        tantiemes: row.tantiemes,
+        monthlyFees:
+          row.monthlyFees !== undefined
+            ? row.monthlyFees
+            : b.monthlySyndicFees ?? 250,
+        coproType: row.coproType || "apartment",
+        ownerId: ownerId || null,
+        tenantId: tenantId || null,
+      };
+      b.apartments.push(newApt);
+      createdLotsCount += 1;
+
+      const arrearsCents = row.openingArrearsAmount ? cents(row.openingArrearsAmount) : 0;
+      if (arrearsCents > 0 && ownerId) {
+        const period = row.openingArrearsPeriod || defaultArrearsPeriod;
+        const chgId = `opening:${b.id}:${aptId}:${period}`;
+        if (!charges.some((c: any) => c.id === chgId)) {
+          const dueDate = /^\d{4}-(0[1-9]|1[0-2])$/.test(period)
+            ? `${period}-01`
+            : `${defaultArrearsPeriod}-01`;
+          charges.push({
+            id: chgId,
+            buildingId: b.id,
+            syndicId: b.syndicId,
+            apartmentId: aptId,
+            residentId: ownerId,
+            period,
+            periodKey: period,
+            amount: arrearsCents / 100,
+            paidAmount: 0,
+            status: "overdue",
+            dueDate,
+            chargeType: "opening_arrears",
+            openingArrears: true,
+            description: `Arriéré initial importé (${period}) — Lot ${row.number}`,
+            createdAt: nowIso,
+          });
+          createdArrearsCount += 1;
+        }
+      }
+    }
+
+    appendAudit(transactionState, actor, operation, b.id, {
+      createdLotsCount,
+      createdResidentsCount,
+      createdArrearsCount,
+      operationId,
+    });
+    return { createdLotsCount, createdResidentsCount, createdArrearsCount };
+  } else if (operation === "submitPaymentProofsBatch") {
+    const input = object(args[0]);
+    b = buildingFor(actor, str(input.buildingId), false);
+    buildingId = b.id;
+    check(
+      ["admin", "syndic", "resident"].includes(actor.role),
+      "Rôle interdit.",
+    );
+    const rawAllocations = z.array(z.any()).min(1).max(24).parse(input.allocations);
+    const rawUrl = String(input.receiptUrl || "");
+    if (actor.role === "resident") {
+      check(rawUrl.startsWith("/api/uploads/"), "Justificatif non lié.");
+      const meta = transactionState.__files?.[rawUrl.slice("/api/uploads/".length)];
+      check(
+        meta?.uploadedBy === actor.uid && meta.buildingId === b.id,
+        "Justificatif non lié.",
+      );
+    } else if (rawUrl) {
+      check(rawUrl.startsWith("/api/uploads/"), "Justificatif non lié.", 400);
+      const meta = transactionState.__files?.[rawUrl.slice("/api/uploads/".length)];
+      check(meta?.buildingId === b.id, "Justificatif non lié à cet immeuble.");
+    }
+
+    const referenceNumber = str(input.referenceNumber, 120).trim();
+    const bankName = str(input.bankName, 120).trim();
+    const paymentMethod = z
+      .enum(["virement", "versement", "versement_especes", "cheque", "especes"])
+      .parse(input.paymentMethod || "virement");
+    const receiptNote =
+      typeof input.receiptNote === "string" ? input.receiptNote.trim().slice(0, 1000) : "";
+    const bankTransactionDate =
+      typeof input.bankTransactionDate === "string" && input.bankTransactionDate.trim()
+        ? input.bankTransactionDate.trim()
+        : undefined;
+
+    const seenChargeIds = new Set<string>();
+    const validatedItems: Array<{
+      charge: any;
+      resident: any;
+      apartment: any;
+      amount: number;
+    }> = [];
+
+    for (const alloc of rawAllocations) {
+      const chargeId = str(alloc?.chargeId, 150);
+      check(!seenChargeIds.has(chargeId), "Échéance sélectionnée plusieurs fois.", 400);
+      seenChargeIds.add(chargeId);
+
+      const row = record(actor, "syndik_prod_charges_v1", chargeId, false);
+      const charge = row.item;
+      check(row.b.id === b.id, "Toutes les échéances doivent appartenir au même immeuble.", 400);
+      if (actor.role === "resident") {
+        check(charge.residentId === actorIdentity(actor), "Charge non liée.");
+      }
+
+      const pendingProofsCents = (transactionState.syndik_prod_proofs_v1 || [])
+        .filter(
+          (p: any) =>
+            p.chargeId === charge.id &&
+            p.buildingId === b.id &&
+            p.status === "pending",
+        )
+        .reduce((sum: number, p: any) => sum + cents(p.amount), 0);
+      const availableCents =
+        cents(charge.amount) - cents(charge.paidAmount || 0) - pendingProofsCents;
+      const allocCents = cents(alloc?.amount);
+      check(
+        allocCents > 0 && allocCents <= availableCents,
+        pendingProofsCents > 0
+          ? "Montant supérieur au solde disponible (des justificatifs sont déjà en attente de validation)."
+          : "Montant supérieur au solde.",
+        400,
+      );
+      const resident = b.residents.find((r: any) => r.id === charge.residentId);
+      const apartment = b.apartments.find((a: any) => a.id === charge.apartmentId);
+      check(resident && apartment, "Résident ou lot non lié à la charge.", 400);
+      validatedItems.push({
+        charge,
+        resident,
+        apartment,
+        amount: allocCents / 100,
+      });
+    }
+
+    const createdProofs: any[] = [];
+    const submittedAt = new Date().toISOString();
+    let totalBatchCents = 0;
+
+    for (const item of validatedItems) {
+      totalBatchCents += cents(item.amount);
+      const created = await dispatch(
+        actor,
+        "submitPaymentProof",
+        [
+          {
+            amount: item.amount,
+            bankTransactionDate,
+            receiptUrl: rawUrl,
+            referenceNumber,
+            bankName,
+            paymentMethod,
+            receiptNote:
+              validatedItems.length > 1
+                ? `${receiptNote ? `${receiptNote} · ` : ""}Virement groupé (${validatedItems.length} échéances)`
+                : receiptNote,
+            chargeId: item.charge.id,
+            buildingId: b.id,
+            syndicId: b.syndicId,
+            residentId: item.charge.residentId,
+            residentName: item.resident.name,
+            apartmentId: item.apartment.id,
+            apartmentNumber: item.apartment.number,
+            status: "pending",
+            submittedAt,
+          },
+        ],
+        { cabinetId: b.syndicId, buildingId: b.id },
+      );
+      createdProofs.push(created);
+    }
+
+    if (actor.role === "resident" && createdProofs.length > 0) {
+      const firstItem = validatedItems[0];
+      notifyCabinetSyndics(
+        b,
+        "Nouveau justificatif groupé",
+        `${firstItem.resident.name} (${createdProofs.length} échéances) : ${(totalBatchCents / 100).toFixed(2)} MAD`,
+        "invoice",
+        "/financials",
+      );
+    }
+    appendAudit(transactionState, actor, operation, b.id, {
+      count: createdProofs.length,
+      totalAmount: totalBatchCents / 100,
+      referenceNumber,
+      operationId,
+    });
+    return createdProofs;
+  } else if (operation === "recordMaintenanceExpense") {
+    const input = object(args[0]);
+    b = buildingFor(actor, str(input.buildingId));
+    buildingId = b.id;
+    canWrite(actor, b);
+    check(
+      b.financials?.openingBalancesRecordedAt,
+      "Confirmez les soldes initiaux dans les outils financiers avant de comptabiliser une dépense.",
+      409,
+    );
+    const reqRow = record(actor, "syndik_prod_maintenance_v1", str(input.requestId));
+    const reqItem = reqRow.item;
+    check(reqRow.b.id === b.id, "Intervention non liée à cet immeuble.", 400);
+    check(
+      !reqItem.expenseTransactionId,
+      "Cette intervention a déjà été comptabilisée en dépense.",
+      409,
+    );
+
+    const rawAmount =
+      input.amount !== undefined
+        ? input.amount
+        : reqItem.cost ?? reqItem.providerProposedCost;
+    const amountCents = cents(rawAmount);
+    check(amountCents > 0, "Indiquez un montant de dépense strictement positif.", 400);
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    assertPeriod(b, todayIso);
+
+    const categoryMap: Record<string, string> = {
+      elevator: "elevator",
+      plumbing: "maintenance",
+      electrical: "maintenance",
+      cleaning: "cleaning",
+      security: "security",
+      common_area: "maintenance",
+      other: "maintenance",
+    };
+    const resolvedCategory =
+      typeof input.category === "string" && input.category.trim()
+        ? input.category.trim()
+        : categoryMap[reqItem.category] || "maintenance";
+    const fundType = input.fundType === "reserve" ? "reserve" : "courant";
+    const providerRecord = (transactionState.syndik_prod_prestataires_v1 || []).find(
+      (p: any) => p.id === (reqItem.prestataireId || reqItem.assignedTo),
+    );
+    const invoiceNumber =
+      typeof input.invoiceNumber === "string" && input.invoiceNumber.trim()
+        ? input.invoiceNumber.trim().slice(0, 120)
+        : reqItem.invoiceRef || reqItem.providerInvoiceRef || undefined;
+    const description =
+      typeof input.description === "string" && input.description.trim()
+        ? input.description.trim().slice(0, 300)
+        : `Intervention technique : ${reqItem.title || reqItem.description.slice(0, 80)}`;
+
+    const parsedTx = TransactionSchema.parse({
+      date: todayIso,
+      description,
+      amount: amountCents / 100,
+      type: "expense",
+      category: resolvedCategory,
+      fundType,
+      paymentMethod: "virement",
+      documentType: invoiceNumber ? "facture" : "autre",
+      ...(invoiceNumber ? { invoiceNumber, reference: invoiceNumber } : {}),
+      ...(providerRecord?.name ? { thirdPartyName: providerRecord.name } : {}),
+      ...(providerRecord?.ice ? { thirdPartyIce: providerRecord.ice } : {}),
+      ...(input.allowOverdraft ? { allowOverdraft: true } : {}),
+      ...(typeof input.overdraftOverrideReason === "string" && input.overdraftOverrideReason.trim()
+        ? { overdraftOverrideReason: input.overdraftOverrideReason.trim() }
+        : {}),
+    });
+    (parsedTx as any).paymentId = `journal:${operationId}`;
+
+    await dispatch(
+      actor,
+      "addTransaction",
+      [b.id, parsedTx],
+      { cabinetId: b.syndicId, buildingId: b.id },
+    );
+
+    const updatedBuilding = buildingFor(actor, b.id);
+    const createdTx = (updatedBuilding.financials?.transactions || []).find(
+      (t: any) => t.paymentId === `journal:${operationId}`,
+    );
+    check(createdTx, "Écriture comptable introuvable après enregistrement.", 500);
+
+    reqItem.expenseTransactionId = createdTx.id;
+    reqItem.cost = amountCents / 100;
+    if (invoiceNumber) reqItem.invoiceRef = invoiceNumber;
+
+    appendAudit(transactionState, actor, operation, b.id, {
+      requestId: reqItem.id,
+      transactionId: createdTx.id,
+      amount: amountCents / 100,
+      operationId,
+    });
+    return { transaction: createdTx, requestId: reqItem.id };
   } else throw new OperationError("Opération inconnue.", 400);
 
   if (
