@@ -14,7 +14,7 @@ import {
 import { getPrestatairesForBuilding, addPrestataireReview } from '../../firebase/services';
 import Loading from '../common/Loading';
 import { useI18n } from '../../hooks/useI18n';
-import { isNativeApp, openExternalUrl } from '../../utils/nativeBridge';
+import { buildWhatsAppUrl, openWhatsAppChat } from '../../utils/whatsapp';
 
 interface ServiceProvidersDirectoryProps {
   building: Building;
@@ -123,21 +123,18 @@ export const ServiceProvidersDirectory: React.FC<ServiceProvidersDirectoryProps>
   const handleSendWhatsAppRequest = () => {
     if (!targetPrestataire) throw new Error(tr('Sélectionnez un prestataire.', 'حدد مقدم خدمة.'));
     if (!problemDescription.trim()) throw new Error(tr('Décrivez votre besoin avant de préparer le message WhatsApp.', 'صف طلبك قبل إعداد رسالة واتساب.'));
-    const cleanPhone = (targetPrestataire.whatsapp || targetPrestataire.phone)
-      .replace(/\s+/g, '')
-      .replace('+', '');
-    const text = encodeURIComponent(
-      tr(
-        `Bonjour ${targetPrestataire.contactPerson || targetPrestataire.name},\nJe suis ${residentName} résidant à ${building.name} (${apartmentNumber}).\nJ'ai besoin d'une intervention : ${problemDescription || 'Demande de dépannage'}.\nUrgence : ${urgencyLevel === 'urgent' ? 'URGENT' : 'Normal'}.\nMerci de me contacter !`,
-        `مرحباً ${targetPrestataire.contactPerson || targetPrestataire.name}،\nأنا ${residentName} ساكن في ${building.name} (${apartmentNumber}).\nأحتاج إلى تدخل تقني : ${problemDescription || 'طلب إصلاح'}.\nدرجة الاستعجال : ${urgencyLevel === 'urgent' ? 'مستعجل جداً' : 'عادي'}.\nشكراً للتواصل معي!`
-      )
+    const message = tr(
+      `Bonjour ${targetPrestataire.contactPerson || targetPrestataire.name},\nJe suis ${residentName} résidant à ${building.name} (${apartmentNumber}).\nJ'ai besoin d'une intervention : ${problemDescription || 'Demande de dépannage'}.\nUrgence : ${urgencyLevel === 'urgent' ? 'URGENT' : 'Normal'}.\nMerci de me contacter !`,
+      `مرحباً ${targetPrestataire.contactPerson || targetPrestataire.name}،\nأنا ${residentName} ساكن في ${building.name} (${apartmentNumber}).\nأحتاج إلى تدخل تقني : ${problemDescription || 'طلب إصلاح'}.\nدرجة الاستعجال : ${urgencyLevel === 'urgent' ? 'مستعجل جداً' : 'عادي'}.\nشكراً للتواصل معي!`
     );
-    const waUrl = `https://wa.me/${cleanPhone}?text=${text}`;
-    if (isNativeApp()) {
-      void openExternalUrl(waUrl);
-    } else {
-      const opened = window.open(waUrl, '_blank');
-      if (!opened) throw new Error(tr('Autorisez les fenêtres contextuelles pour ouvrir WhatsApp.', 'اسمح بالنوافذ المنبثقة لفتح واتساب.'));
+    const opened = openWhatsAppChat(targetPrestataire.whatsapp || targetPrestataire.phone, message);
+    if (!opened) {
+      throw new Error(
+        tr(
+          'Numéro WhatsApp invalide ou fenêtres contextuelles bloquées.',
+          'رقم واتساب غير صالح أو النوافذ المنبثقة محظورة.',
+        ),
+      );
     }
     showToast(tr('WhatsApp est ouvert. Vérifiez le message puis envoyez-le dans WhatsApp.', 'تم فتح واتساب. راجع الرسالة ثم أرسلها داخل واتساب.'), 'info');
     setIsRequestModalOpen(false);
@@ -316,13 +313,14 @@ export const ServiceProvidersDirectory: React.FC<ServiceProvidersDirectoryProps>
       {/* Providers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredPrestataires.map((p) => {
-          const cleanPhone = (p.whatsapp || p.phone).replace(/\s+/g, '').replace('+', '');
-          const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-            tr(
-              `Bonjour ${p.contactPerson || p.name}, je vous contacte depuis la Résidence ${building.name}. Avez-vous une disponibilité pour un dépannage ?`,
-              `مرحباً ${p.contactPerson || p.name}، أتواصل معكم من إقامة ${building.name}. هل أنتم متاحون للتدخل والإصلاح؟`
-            )
-          )}`;
+          const waUrl =
+            buildWhatsAppUrl(
+              p.whatsapp || p.phone,
+              tr(
+                `Bonjour ${p.contactPerson || p.name}, je vous contacte depuis la Résidence ${building.name}. Avez-vous une disponibilité pour un dépannage ?`,
+                `مرحباً ${p.contactPerson || p.name}، أتواصل معكم من إقامة ${building.name}. هل أنتم متاحون للتدخل والإصلاح؟`,
+              ),
+            ) || '#';
 
           return (
             <Card

@@ -107,48 +107,122 @@ export function createAssemblyService(context: DomainContext) {
     );
     const charges = getLocalItem<Charge[]>(STORAGE_KEYS.CHARGES, []);
     const nowIso = new Date().toISOString();
-    const dueDate = new Date(Date.now() + 30 * 86400000).toISOString();
+    const budgetKind =
+      res.budgetKind === 'annual_operating' ? 'annual_operating' : 'exceptional_works';
+    const installmentsCount = Math.min(
+      12,
+      Math.max(1, Math.round(Number(res.installmentsCount) || 1)),
+    );
+    const chargeType: Charge['chargeType'] =
+      budgetKind === 'annual_operating' ? 'courante' : 'exceptionnelle_travaux';
     const createdCharges: Charge[] = [];
     let totalAllocatedMad = 0;
+
     for (const { apt, residentId } of targets) {
       const shareMad = allocations.get(apt.id)!;
       if (shareMad <= 0) continue;
-      const deterministicId = `chg-ag-${ag.id}-${res.id}-${apt.id}`;
-      const existing = charges.find((c) => c.id === deterministicId);
-      if (existing) {
-        if (
-          existing.syndicId !== targetSyndicId ||
-          existing.buildingId !== targetBuilding.id ||
-          centimes(existing.amount) !== centimes(shareMad)
-        )
-          throw new Error(
-            'Charge existante incompatible avec le budget. Rapprochement nécessaire.',
-          );
-        continue;
+
+      if (installmentsCount === 1 && budgetKind === 'exceptional_works') {
+        const dueDate = new Date(Date.now() + 30 * 86400000).toISOString();
+        const deterministicId = `chg-ag-${ag.id}-${res.id}-${apt.id}`;
+        const existing = charges.find((c) => c.id === deterministicId);
+        if (existing) {
+          if (
+            existing.syndicId !== targetSyndicId ||
+            existing.buildingId !== targetBuilding.id ||
+            centimes(existing.amount) !== centimes(shareMad)
+          )
+            throw new Error(
+              'Charge existante incompatible avec le budget. Rapprochement nécessaire.',
+            );
+          continue;
+        }
+        const newCharge: Charge = {
+          id: deterministicId,
+          syndicId: targetSyndicId,
+          buildingId: targetBuilding.id,
+          apartmentId: apt.id,
+          residentId: residentId!,
+          amount: shareMad,
+          paidAmount: 0,
+          dueDate,
+          status: 'unpaid',
+          period: `AG ${new Date(ag.date).getFullYear()} - Rés. #${res.number}`,
+          description: `Appel de fonds AG (${ag.title}) — Résolution #${res.number}: ${res.title}`,
+          chargeType: 'exceptionnelle_travaux',
+          ...(res.worksFundTarget && res.worksFundTarget !== 'default'
+            ? { worksFundTarget: res.worksFundTarget }
+            : {}),
+          tantiemesApplied: apt.tantiemes ?? 100,
+          createdAt: nowIso,
+        };
+        charges.unshift(newCharge);
+        createdCharges.push(newCharge);
+        totalAllocatedMad =
+          Math.round((totalAllocatedMad + shareMad) * 100) / 100;
+      } else {
+        const lotTotalCents = centimes(shareMad);
+        const baseInstCents = Math.floor(lotTotalCents / installmentsCount);
+        const remCents = lotTotalCents % installmentsCount;
+        const yearLabel = new Date(ag.date).getFullYear();
+
+        for (let idx = 0; idx < installmentsCount; idx++) {
+          const instCents = baseInstCents + (idx < remCents ? 1 : 0);
+          if (instCents <= 0) continue;
+          const instMad = instCents / 100;
+          const deterministicId =
+            installmentsCount === 1
+              ? `chg-ag-${ag.id}-${res.id}-${apt.id}`
+              : `chg-ag-${ag.id}-${res.id}-${apt.id}-inst-${idx + 1}`;
+          const existing = charges.find((c) => c.id === deterministicId);
+          if (existing) {
+            if (
+              existing.syndicId !== targetSyndicId ||
+              existing.buildingId !== targetBuilding.id ||
+              centimes(existing.amount) !== instCents
+            )
+              throw new Error(
+                'Charge existante incompatible avec le budget. Rapprochement nécessaire.',
+              );
+            continue;
+          }
+          const dueObj = new Date(Date.now() + 30 * 86400000);
+          dueObj.setUTCMonth(dueObj.getUTCMonth() + idx);
+          const instSuffix =
+            installmentsCount > 1
+              ? ` (Échéance ${idx + 1}/${installmentsCount})`
+              : '';
+          const newCharge: Charge = {
+            id: deterministicId,
+            syndicId: targetSyndicId,
+            buildingId: targetBuilding.id,
+            apartmentId: apt.id,
+            residentId: residentId!,
+            amount: instMad,
+            paidAmount: 0,
+            dueDate: dueObj.toISOString(),
+            status: 'unpaid',
+            period:
+              installmentsCount > 1
+                ? `AG ${yearLabel} - Rés. #${res.number} (${idx + 1}/${installmentsCount})`
+                : `AG ${yearLabel} - Rés. #${res.number}`,
+            description:
+              budgetKind === 'annual_operating'
+                ? `Budget prévisionnel AG (${ag.title}) — ${res.title}${instSuffix}`
+                : `Appel de fonds travaux AG (${ag.title}) — Résolution #${res.number}: ${res.title}${instSuffix}`,
+            chargeType,
+            ...(res.worksFundTarget && res.worksFundTarget !== 'default'
+              ? { worksFundTarget: res.worksFundTarget }
+              : {}),
+            tantiemesApplied: apt.tantiemes ?? 100,
+            createdAt: nowIso,
+          };
+          charges.unshift(newCharge);
+          createdCharges.push(newCharge);
+          totalAllocatedMad =
+            Math.round((totalAllocatedMad + instMad) * 100) / 100;
+        }
       }
-      const newCharge: Charge = {
-        id: deterministicId,
-        syndicId: targetSyndicId,
-        buildingId: targetBuilding.id,
-        apartmentId: apt.id,
-        residentId: residentId!,
-        amount: shareMad,
-        paidAmount: 0,
-        dueDate,
-        status: 'unpaid',
-        period: `AG ${new Date(ag.date).getFullYear()} - Rés. #${res.number}`,
-        description: `Appel de fonds AG (${ag.title}) — Résolution #${res.number}: ${res.title}`,
-        chargeType: 'exceptionnelle_travaux',
-        ...(res.worksFundTarget && res.worksFundTarget !== 'default'
-          ? { worksFundTarget: res.worksFundTarget }
-          : {}),
-        tantiemesApplied: apt.tantiemes ?? 100,
-        createdAt: nowIso,
-      };
-      charges.unshift(newCharge);
-      createdCharges.push(newCharge);
-      totalAllocatedMad =
-        Math.round((totalAllocatedMad + shareMad) * 100) / 100;
     }
     assertBudgetConserved(
       charges
@@ -198,6 +272,7 @@ const AGMetadataSchema = z.object({
   location: z.string().max(300).optional(),
   presidentName: z.string().max(200).optional(),
   secretaryName: z.string().max(200).optional(),
+  scrutineerName: z.string().max(200).optional(),
   agendaItems: z.array(z.string().max(500)).max(100).optional(),
   pvSummary: z.string().max(20000).optional(),
 });
@@ -214,42 +289,63 @@ export function createAssemblyCommands(transactionState: State, dependencies: Co
 const state=transactionState;
 const check: CommandDependencies['check'] = dependencies.check;
 const {issueChargeInvoices, object, str, cents, appendAudit, assertPeriod, cabinetFor, buildingFor, canWrite, record, actorIdentity, dispatch, emailAvailable, pick}=dependencies;
-function roll(building: any, previous: any[] = []) {
+function roll(
+  building: any,
+  previous: any[] = [],
+  options: { requireAllOwners?: boolean } = {},
+) {
+  const requireAllOwners = options.requireAllOwners !== false;
   const lots = building.apartments.filter((a: any) => !a.archivedAt);
-  check(
-    lots.length &&
-      lots.every(
-        (a: any) =>
-          Number.isFinite(a.tantiemes) &&
-          a.tantiemes >= 0 &&
-          building.residents.some(
-            (r: any) => r.id === a.ownerId && r.isOwner && !r.archivedAt,
-          ),
-      ),
-    "Configurez les tantièmes et copropriétaires avant le vote.",
-    400,
-  );
+  if (requireAllOwners) {
+    check(
+      lots.length &&
+        lots.every(
+          (a: any) =>
+            Number.isFinite(a.tantiemes) &&
+            a.tantiemes >= 0 &&
+            building.residents.some(
+              (r: any) => r.id === a.ownerId && r.isOwner && !r.archivedAt,
+            ),
+        ),
+      "Configurez les tantièmes et copropriétaires avant le vote.",
+      400,
+    );
+  } else {
+    check(
+      lots.length &&
+        lots.every(
+          (a: any) => Number.isFinite(a.tantiemes) && a.tantiemes >= 0,
+        ),
+      "Configurez les lots et leurs tantièmes avant de préparer l'assemblée.",
+      400,
+    );
+  }
   const totalTantiemes = lots.reduce(
     (sum: number, a: any) => sum + a.tantiemes,
     0,
   );
   check(totalTantiemes > 0, "Tantièmes invalides.", 400);
-  const attendees = lots.map((a: any) => {
+  const attendees = lots.flatMap((a: any) => {
+    const owner = building.residents.find(
+      (r: any) => r.id === a.ownerId && r.isOwner && !r.archivedAt,
+    );
+    if (!owner) return [];
     const old = previous.find(
       (p) =>
         p.residentId === a.ownerId &&
         (p.apartmentId ? p.apartmentId === a.id : p.apartmentNumber === a.number),
     );
-    return {
-      residentId: a.ownerId,
-      residentName: building.residents.find((r: any) => r.id === a.ownerId)
-        .name,
-      apartmentId: a.id,
-      apartmentNumber: a.number,
-      tantiemes: a.tantiemes,
-      status: old?.status || "absent",
-      ...(old?.proxyHolderName ? { proxyHolderName: old.proxyHolderName } : {}),
-    };
+    return [
+      {
+        residentId: a.ownerId,
+        residentName: owner.name,
+        apartmentId: a.id,
+        apartmentNumber: a.number,
+        tantiemes: a.tantiemes,
+        status: old?.status || "absent",
+        ...(old?.proxyHolderName ? { proxyHolderName: old.proxyHolderName } : {}),
+      },
+    ];
   });
   const presentTantiemes = presentVotingWeight(attendees),
     quorumRequired = canonicalQuorum(totalTantiemes);
@@ -264,7 +360,7 @@ function roll(building: any, previous: any[] = []) {
 
 function recomputeMeeting(ag: any) {
   if (!ag.votingSnapshot) return;
-  Object.assign(ag, roll(ag.votingSnapshot, ag.attendees));
+  Object.assign(ag, roll(ag.votingSnapshot, ag.attendees, { requireAllOwners: true }));
   for (const r of ag.resolutions) {
     const unique = new Map();
     for (const v of r.voterChoices ?? r.voters ?? []) {
@@ -321,6 +417,7 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
       "location",
       "presidentName",
       "secretaryName",
+      "scrutineerName",
       "agendaItems",
       "pvSummary",
     ]);
@@ -354,6 +451,8 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
             r.budgetAmount,
             r.generatesCharges,
             r.worksFundTarget ?? 'default',
+            r.budgetKind ?? 'exceptional_works',
+            r.installmentsCount ?? 1,
           ]),
           old.resolutions.map((r: any) => [
             r.id,
@@ -363,6 +462,8 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
             r.budgetAmount,
             r.generatesCharges,
             r.worksFundTarget ?? 'default',
+            r.budgetKind ?? 'exceptional_works',
+            r.installmentsCount ?? 1,
           ]),
         ),
         "Résolutions figées après ouverture.",
@@ -384,6 +485,21 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
         ag.status = "completed";
         ag.isVotingOpen = false;
         recomputeMeeting(ag);
+        b.documents ??= [];
+        const pvDocId = `ag-pv-${ag.id}`;
+        if (!b.documents.some((d: any) => d.id === pvDocId && !d.archivedAt)) {
+          b.documents.unshift({
+            id: pvDocId,
+            name: `PV — ${ag.title} (${ag.date || new Date().toISOString().slice(0, 10)})`,
+            type: "pdf",
+            size: "PDF",
+            uploadedAt: new Date().toISOString(),
+            url: `#pv-ag:${ag.id}`,
+            buildingId: b.id,
+            visibility: "owners_only",
+            category: "pv_ag",
+          });
+        }
       }
     } else {
       check(
@@ -433,6 +549,23 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
                     .parse(r.worksFundTarget),
                 }
               : {}),
+            ...(r.budgetKind !== undefined
+              ? {
+                  budgetKind: z
+                    .enum(["exceptional_works", "annual_operating"])
+                    .parse(r.budgetKind),
+                }
+              : {}),
+            ...(r.installmentsCount !== undefined
+              ? {
+                  installmentsCount: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(12)
+                    .parse(Number(r.installmentsCount)),
+                }
+              : {}),
             budgetAmount: parsedBudget,
             votesFor: 0,
             votesAgainst: 0,
@@ -459,7 +592,7 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
         status: "planned",
         isVotingOpen: false,
         resolutions,
-        ...roll(b, old?.attendees),
+        ...roll(b, old?.attendees, { requireAllOwners: false }),
       };
       if (old) Object.assign(old, ag);
       else list.push(ag);
@@ -497,7 +630,7 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
           "Définissez un budget positif pour chaque résolution générant des charges avant ouverture du vote.", 400);
       }
       if (args[1] && !ag.votingSnapshot) {
-        Object.assign(ag, roll(b, ag.attendees));
+        Object.assign(ag, roll(b, ag.attendees, { requireAllOwners: true }));
         ag.votingSnapshot = minimalVotingSnapshot({
           id: b.id,
           syndicId: b.syndicId,
@@ -541,13 +674,92 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
       }
       recomputeMeeting(ag);
     }
+    if (operation === "recordAGShowOfHands") {
+      check(
+        Boolean(ag.isVotingOpen && ag.votingSnapshot),
+        "Ouvrez le scrutin avant la saisie à main levée.",
+        409,
+      );
+      const resolutionId = str(args[1]);
+      const resolution = ag.resolutions.find((r: any) => r.id === resolutionId);
+      check(resolution, "Résolution introuvable.", 404);
+      const rawOptions =
+        args[2] && typeof args[2] === "object" ? object(args[2]) : {};
+      const defaultChoice =
+        rawOptions.defaultChoice !== undefined
+          ? z.enum(["for", "against", "abstain"]).parse(rawOptions.defaultChoice)
+          : "for";
+      const exceptions =
+        rawOptions.exceptions && typeof rawOptions.exceptions === "object"
+          ? z
+              .record(z.string(), z.enum(["for", "against", "abstain"]))
+              .parse(rawOptions.exceptions)
+          : {};
+      const overrideExisting = Boolean(rawOptions.overrideExisting);
+      const presentAttendees = ag.attendees.filter((a: any) =>
+        ["present", "represented"].includes(a.status),
+      );
+      check(
+        presentAttendees.length > 0,
+        "Aucun copropriétaire présent ou représenté sur la feuille de présence.",
+        400,
+      );
+      for (const att of presentAttendees) {
+        const currentResolution = ag.resolutions.find(
+          (r: any) => r.id === resolutionId,
+        );
+        const existingVote = (
+          currentResolution?.voterChoices ??
+          currentResolution?.voters ??
+          []
+        ).find(
+          (v: any) =>
+            (v.apartmentId
+              ? v.apartmentId === att.apartmentId
+              : v.apartmentNumber === att.apartmentNumber) &&
+            v.residentId === att.residentId,
+        );
+        const explicitChoice =
+          (att.apartmentId ? exceptions[att.apartmentId] : undefined) ??
+          exceptions[att.residentId];
+        if (existingVote?.castByRole === "resident" && !overrideExisting) {
+          continue;
+        }
+        if (existingVote && explicitChoice === undefined && !overrideExisting) {
+          continue;
+        }
+        const choice = explicitChoice ?? defaultChoice;
+        try {
+          Object.assign(
+            ag,
+            applyResidentVote(
+              ag,
+              ag.votingSnapshot,
+              att.residentId,
+              resolutionId,
+              choice,
+              att.apartmentId,
+              undefined,
+              {
+                actorRole: actor.role as "syndic" | "admin",
+                actorUid: actor.uid,
+                allowOverrideResidentVote: overrideExisting,
+              },
+            ),
+          );
+        } catch (err: any) {
+          check(false, err?.message || "Vote invalide.", err?.status || 400);
+        }
+      }
+      recomputeMeeting(ag);
+    }
     if (operation === "updateAGAttendee") {
       check(
         ["present", "represented", "absent"].includes(args[2]),
         "Présence invalide.",
         400,
       );
-      if (!ag.votingSnapshot) Object.assign(ag, roll(b, ag.attendees));
+      if (!ag.votingSnapshot) Object.assign(ag, roll(b, ag.attendees, { requireAllOwners: false }));
       const attendees = ag.attendees.filter(
         (a: any) => a.residentId === args[1],
       );
@@ -633,7 +845,7 @@ async function meetingOperation(actor: Actor, operation: string, args: any[]) {
           args[2] === "represented" ? trimmedProxyName : undefined;
       }
       if (ag.votingSnapshot) recomputeMeeting(ag);
-      else Object.assign(ag, roll(b, ag.attendees));
+      else Object.assign(ag, roll(b, ag.attendees, { requireAllOwners: false }));
     }
   }
   appendAudit(transactionState, actor, operation, b.id);

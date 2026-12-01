@@ -5,7 +5,7 @@ import Card from '../common/Card';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
 import { useI18n } from '../../hooks/useI18n';
-import { PlusIcon, PencilIcon, TrashIcon, DocumentsIcon } from '../icons/IconComponents';
+import { PlusIcon, PencilIcon, TrashIcon, DocumentsIcon, WhatsAppIcon } from '../icons/IconComponents';
 import {
   exportResidentsPDF,
   exportResidentsCSV,
@@ -18,6 +18,7 @@ import {
   setResidentRole,
 } from '../../firebase/services';
 import { useToast } from '../common/Toast';
+import { normalizeMoroccanWhatsAppNumber, openWhatsAppChat } from '../../utils/whatsapp';
 
 function formatAuditTimestamp(iso?: string, lang?: string): string {
   if (!iso) return '—';
@@ -592,6 +593,22 @@ const CredentialsModal: React.FC<CredentialsModalProps> = ({
               <DocumentsIcon />
               <span>{tr("Fiche d'Accès PDF", 'تحميل بطاقة PDF')}</span>
             </Button>
+            {normalizeMoroccanWhatsAppNumber(resident.phone) && (
+              <Button
+                type="button"
+                disabled={!password}
+                onClick={() => {
+                  if (!password) return;
+                  if (openWhatsAppChat(resident.phone, shareText)) {
+                    onShareRecorded?.(resident.id, 'copy');
+                  }
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5"
+              >
+                <WhatsAppIcon />
+                <span>{tr('WhatsApp', 'واتساب')}</span>
+              </Button>
+            )}
             <Button disabled={!password} onClick={handleCopy}>
               {copied
                 ? tr('✓ Identifiants copiés !', '✓ تم نسخ البيانات!')

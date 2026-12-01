@@ -3,7 +3,7 @@ import type { Building, Charge, Quittance, Syndic } from '../../../../types';
 import Card from '../../../common/Card';
 import Button from '../../../common/Button';
 import InfoTip from '../../../common/InfoTip';
-import { DocumentsIcon, ShieldAlertIcon } from '../../../icons/IconComponents';
+import { DocumentsIcon, ShieldAlertIcon, WhatsAppIcon } from '../../../icons/IconComponents';
 import {
   exportMiseEnDemeurePDF,
   exportResidentStatementPDF,
@@ -11,6 +11,11 @@ import {
 import { useI18n } from '../../../../hooks/useI18n';
 import { useLegalFramework } from '../../../../hooks/useLegalFramework';
 import { useToast } from '../../../common/Toast';
+import {
+  buildOverdueReminderWhatsApp,
+  normalizeMoroccanWhatsAppNumber,
+  openWhatsAppChat,
+} from '../../../../utils/whatsapp';
 import { currencyFormatter } from '../financeConstants';
 import type { AgingBuckets, OverdueResidentGroup } from '../financeSelectors';
 
@@ -143,6 +148,34 @@ const OverdueTab: React.FC<OverdueTabProps> = ({
                       {currencyFormatter.format(item.totalOverdue)}
                     </span>
                   </div>
+
+                  {resident && normalizeMoroccanWhatsAppNumber(resident.phone) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lotLabel =
+                          item.apartments.length > 1
+                            ? `Lots ${item.apartmentNumber}`
+                            : `Lot ${item.apartmentNumber}`;
+                        const msg = buildOverdueReminderWhatsApp({
+                          residentName: item.residentName,
+                          buildingName: building.name,
+                          lotLabel,
+                          totalOverdueFormatted: currencyFormatter.format(item.totalOverdue),
+                          overdueCount: item.overdueCount,
+                          bankName: building.bankName || syndic?.bankName,
+                          bankRib: building.bankRib || syndic?.rib,
+                          syndicName: syndic?.name,
+                          isAr,
+                        });
+                        openWhatsAppChat(resident.phone, msg);
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+                    >
+                      <WhatsAppIcon />
+                      <span>{tr('Relance WhatsApp', 'تذكير واتساب')}</span>
+                    </button>
+                  )}
 
                   {resident && (
                     <Button

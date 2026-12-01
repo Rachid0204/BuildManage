@@ -308,10 +308,31 @@ export interface MaintenanceRequest {
   estimatedCompletionDate?: string;
   cost?: number;
   invoiceRef?: string;
+  providerProposedCost?: number;
+  providerInvoiceRef?: string;
+  expenseTransactionId?: string;
   photoUrl?: string;
   photos?: string[];
   syndicNotes?: string;
   updates?: MaintenanceStepUpdate[];
+}
+
+export interface CoproprieteImportRow {
+  number: string;
+  floor: number;
+  area: number;
+  tantiemes: number;
+  monthlyFees?: number;
+  coproType?: Apartment['coproType'];
+  ownerName?: string;
+  ownerPhone?: string;
+  ownerEmail?: string;
+  ownerCin?: string;
+  tenantName?: string;
+  tenantPhone?: string;
+  tenantEmail?: string;
+  openingArrearsAmount?: number;
+  openingArrearsPeriod?: string;
 }
 
 export interface Announcement {
@@ -383,6 +404,8 @@ export interface AGResolution {
   /** Requires a positive budget before voting opens. */
   generatesCharges?: boolean;
   budgetAmount?: number;
+  budgetKind?: 'exceptional_works' | 'annual_operating';
+  installmentsCount?: number;
   worksFundTarget?: 'default' | 'courant' | 'reserve';
   chargesGeneratedAt?: string;
   generatedChargesCount?: number;
@@ -444,6 +467,7 @@ export interface AssembleeGenerale {
   attendees: AGAttendee[];
   presidentName?: string;
   secretaryName?: string;
+  scrutineerName?: string;
   agendaItems?: string[];
   pvSummary?: string;
   createdAt?: string;

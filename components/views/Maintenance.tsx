@@ -7,6 +7,7 @@ import {
   updateMaintenanceRequest,
   addMaintenanceRequest,
   getPrestatairesForBuilding,
+  recordMaintenanceExpense,
   remoteMutation,
 } from '../../firebase/services';
 import type { Building, MaintenanceRequest } from '../../types';
@@ -16,9 +17,14 @@ import Modal from '../common/Modal';
 import Loading from '../common/Loading';
 import CameraCaptureModal from '../common/CameraCaptureModal';
 import { Camera, Image as ImageIcon } from 'lucide-react';
-import { WrenchIcon, PlusIcon, PencilIcon } from '../icons/IconComponents';
+import { WrenchIcon, PlusIcon, PencilIcon, WhatsAppIcon, FinancialsIcon } from '../icons/IconComponents';
 import { useI18n } from '../../hooks/useI18n';
 import { useToast } from '../common/Toast';
+import {
+  buildMaintenanceOrderWhatsApp,
+  normalizeMoroccanWhatsAppNumber,
+  openWhatsAppChat,
+} from '../../utils/whatsapp';
 
 interface MaintenanceProps {
   building: Building;
@@ -277,6 +283,13 @@ const Maintenance: React.FC<MaintenanceProps> = ({
 
   // Banner Feedback
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+
+  // 1-Click Maintenance -> Expense Accounting Modal State
+  const [expenseRequest, setExpenseRequest] = useState<MaintenanceRequest | null>(null);
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseFundType, setExpenseFundType] = useState<'courant' | 'reserve'>('courant');
+  const [expenseInvoiceRef, setExpenseInvoiceRef] = useState('');
+  const [isPostingExpense, setIsPostingExpense] = useState(false);
 
   const myResidentApartments = useMemo(() => {
     if (!isResidentPortal || !currentResidentId) return [];
@@ -833,7 +846,67 @@ const Maintenance: React.FC<MaintenanceProps> = ({
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!isResidentPortal &&
+                    (() => {
+                      const assignedProv = prestataires.find(
+                        (p) => p.id === req.prestataireId || p.id === req.assignedTo || p.name === req.assignedTo,
+                      );
+                      const provPhone = assignedProv?.whatsapp || assignedProv?.phone;
+                      if (!assignedProv || !normalizeMoroccanWhatsAppNumber(provPhone)) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const msg = buildMaintenanceOrderWhatsApp({
+                              providerName: assignedProv.contactPerson || assignedProv.name,
+                              buildingName: building.name,
+                              buildingAddress: `${building.address || ''}${building.city ? `, ${building.city}` : ''}`,
+                              ticketTitle: req.title || catLabel,
+                              locationLabel: req.location || tr('Parties communes', 'الأجزاء المشتركة'),
+                              priorityLabel:
+                                req.priority === 'emergency'
+                                  ? 'URGENCE CRITIQUE'
+                                  : req.priority === 'high'
+                                  ? 'Urgente'
+                                  : 'Normale',
+                              description: req.description,
+                              isAr,
+                            });
+                            openWhatsAppChat(provPhone, msg);
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-colors"
+                          title={tr("Envoyer l'ordre de mission sur WhatsApp (+212)", 'إرسال أمر التدخل عبر واتساب (+212)')}
+                        >
+                          <WhatsAppIcon />
+                          <span>{tr('Ordre WhatsApp', 'أمر واتساب')}</span>
+                        </button>
+                      );
+                    })()}
+
+                  {!isResidentPortal &&
+                    (req.expenseTransactionId ? (
+                      <span className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs flex items-center gap-1">
+                        ✓ {tr('Comptabilisé', 'مسجل محاسبياً')}
+                      </span>
+                    ) : (req.cost ?? req.providerProposedCost ?? 0) > 0 || req.status === 'completed' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpenseRequest(req);
+                          setExpenseAmount(
+                            String(req.cost ?? req.providerProposedCost ?? ''),
+                          );
+                          setExpenseFundType('courant');
+                          setExpenseInvoiceRef(req.invoiceRef || req.providerInvoiceRef || '');
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center gap-1.5 transition-colors"
+                      >
+                        <FinancialsIcon />
+                        <span>{tr('Comptabiliser en dépense', 'تسجيل كمصروف')}</span>
+                      </button>
+                    ) : null)}
+
                   <button
                     type="button"
                     onClick={() => handleOpenUpdateModal(req)}
@@ -880,14 +953,18 @@ const Maintenance: React.FC<MaintenanceProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500 font-medium">{tr('Coût / Devis TTC :', 'التكلفة / عرض السعر:')}</span>
                       <span className="font-mono font-bold text-teal-900">
-                        {req.cost ? currencyFormatter.format(req.cost) : tr('Non chiffré', 'غير محدد')}
+                        {req.cost
+                          ? currencyFormatter.format(req.cost)
+                          : req.providerProposedCost
+                          ? `${currencyFormatter.format(req.providerProposedCost)} (${tr('devis artisan', 'عرض المهني')})`
+                          : tr('Non chiffré', 'غير محدد')}
                       </span>
                     </div>
-                    {req.invoiceRef && (
+                    {(req.invoiceRef || req.providerInvoiceRef) && (
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500 font-medium">{tr('Réf. Pièce / Facture :', 'مرجع الفاتورة:')}</span>
                         <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-teal-200 text-teal-900">
-                          {req.invoiceRef}
+                          {req.invoiceRef || req.providerInvoiceRef}
                         </span>
                       </div>
                     )}
@@ -1451,6 +1528,133 @@ const Maintenance: React.FC<MaintenanceProps> = ({
               alt={tr("Preuve d'intervention", 'صورة التدخل')}
               className="max-w-full max-h-[65vh] object-contain"
             />
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL 4: 1-CLICK RECORD MAINTENANCE EXPENSE */}
+      {expenseRequest && !isResidentPortal && (
+        <Modal
+          isOpen={Boolean(expenseRequest)}
+          onClose={() => {
+            if (!isPostingExpense) setExpenseRequest(null);
+          }}
+          title={tr(
+            `Comptabiliser l'intervention en dépense · #${expenseRequest.id.toUpperCase()}`,
+            `تسجيل التدخل كمصروف محاسبي · #${expenseRequest.id.toUpperCase()}`,
+          )}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => setExpenseRequest(null)}
+                disabled={isPostingExpense}
+              >
+                {tr('Annuler', 'إلغاء')}
+              </Button>
+              <Button
+                disabled={
+                  isPostingExpense ||
+                  !Number.isFinite(Number(expenseAmount)) ||
+                  Number(expenseAmount) <= 0
+                }
+                onClick={async () => {
+                  setIsPostingExpense(true);
+                  try {
+                    await recordMaintenanceExpense({
+                      buildingId: building.id,
+                      requestId: expenseRequest.id,
+                      amount: Number(expenseAmount),
+                      fundType: expenseFundType,
+                      ...(expenseInvoiceRef.trim()
+                        ? { invoiceNumber: expenseInvoiceRef.trim() }
+                        : {}),
+                    });
+                    await Promise.all([
+                      queryClient.invalidateQueries({ queryKey: ['maintenance', building.id] }),
+                      queryClient.invalidateQueries({ queryKey: ['syndics'] }),
+                      queryClient.invalidateQueries({ queryKey: ['financialReport', building.id] }),
+                    ]);
+                    showToast(
+                      tr(
+                        'Dépense enregistrée dans le journal comptable de la copropriété.',
+                        'تم تسجيل المصروف في السجل المحاسبي للإقامة.',
+                      ),
+                      'success',
+                    );
+                    setExpenseRequest(null);
+                  } catch (err: any) {
+                    showToast(
+                      err?.message ||
+                        tr("Impossible d'enregistrer la dépense.", 'تعذر تسجيل المصروف.'),
+                      'error',
+                    );
+                  } finally {
+                    setIsPostingExpense(false);
+                  }
+                }}
+              >
+                {isPostingExpense
+                  ? tr('Comptabilisation...', 'جاري التسجيل...')
+                  : tr('Confirmer & Débiter le compte', 'تأكيد وخصم المصروف')}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-xs sm:text-sm">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <p className="font-bold text-slate-900">
+                {expenseRequest.title || expenseRequest.description}
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {tr('Prestataire :', 'المهني:')}{' '}
+                <strong>
+                  {providerName(expenseRequest.prestataireId || expenseRequest.assignedTo) || '—'}
+                </strong>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {tr('Montant TTC à comptabiliser (MAD) *', 'المبلغ الإجمالي للمصروف (درهم) *')}
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={expenseAmount}
+                  onChange={(e) => setExpenseAmount(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {tr('Compte à débiter', 'الحساب المخصوم منه')}
+                </label>
+                <select
+                  value={expenseFundType}
+                  onChange={(e) => setExpenseFundType(e.target.value as 'courant' | 'reserve')}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="courant">{tr('Compte Courant (Charges courantes)', 'الحساب الجاري')}</option>
+                  <option value="reserve">{tr('Fonds de Réserve (Gros travaux)', 'صندوق الاحتياط')}</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {tr('N° Facture / Pièce comptable', 'رقم الفاتورة / السند المحاسبي')}
+              </label>
+              <input
+                type="text"
+                value={expenseInvoiceRef}
+                onChange={(e) => setExpenseInvoiceRef(e.target.value)}
+                placeholder="Ex: FAC-2026-441"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
+              />
+            </div>
           </div>
         </Modal>
       )}

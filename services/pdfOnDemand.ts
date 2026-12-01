@@ -25,6 +25,7 @@ export const generateInvoicePDF = deferred('generateInvoicePDF');
 export const generateConvocationAgPDF = deferred('generateConvocationAgPDF');
 export const generatePvAgPDF = deferred('generatePvAgPDF');
 export const generateQuittancePDF = deferred('generateQuittancePDF');
+export const generateQuitusPDF = deferred('generateQuitusPDF');
 export const generateSubscriptionInvoicePDF = deferred('generateSubscriptionInvoicePDF');
 export const generateTransactionVoucherPDF = deferred('generateTransactionVoucherPDF');
 export async function generateArchiveDocumentPDFBlobUrl(...args: Parameters<Renderer['generateArchiveDocumentPDFBlobUrl']>): Promise<string | null> {

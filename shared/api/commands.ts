@@ -419,6 +419,44 @@ export interface CoordinatedMethods {
     buildingId: string,
     announcementId: string,
   ) => Promise<boolean>;
+  importCoproprieteBatch: (input: {
+    buildingId: string;
+    rows: import('../../types').CoproprieteImportRow[];
+  }) => Promise<{
+    createdLotsCount: number;
+    createdResidentsCount: number;
+    createdArrearsCount: number;
+  }>;
+  submitPaymentProofsBatch: (input: {
+    buildingId: string;
+    allocations: Array<{ chargeId: string; amount: number }>;
+    paymentMethod: import('../../types').PaymentMethod;
+    bankName: string;
+    referenceNumber: string;
+    bankTransactionDate?: string;
+    receiptNote?: string;
+    receiptUrl: string;
+  }) => Promise<PaymentProof[]>;
+  recordAGShowOfHands: (
+    agId: string,
+    resolutionId: string,
+    options?: {
+      defaultChoice?: 'for' | 'against' | 'abstain';
+      exceptions?: Record<string, 'for' | 'against' | 'abstain'>;
+      overrideExisting?: boolean;
+    },
+  ) => Promise<AssembleeGenerale>;
+  recordMaintenanceExpense: (input: {
+    buildingId: string;
+    requestId: string;
+    amount?: number;
+    category?: Transaction['category'];
+    fundType?: 'courant' | 'reserve';
+    description?: string;
+    invoiceNumber?: string;
+    allowOverdraft?: boolean;
+    overdraftOverrideReason?: string;
+  }) => Promise<{ transaction: Transaction; requestId: string }>;
 }
 // The server supplies createdAt; the transport must not manufacture a new retry identity.
 export type CommandMethods = Omit<BackendMethods, 'addMaintenanceRequest'> &

@@ -29,7 +29,43 @@ const PrestatairePortal: React.FC = () => {
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [techNote, setTechNote] = useState('');
   const [nextStatus, setNextStatus] = useState<'in_progress' | 'completed'>('in_progress');
+  const [proposedCost, setProposedCost] = useState('');
+  const [invoiceRef, setInvoiceRef] = useState('');
+  const [stepPhotos, setStepPhotos] = useState<string[]>([]);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+
+  const compressProviderPhoto = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.src = ev.target?.result as string;
+        img.onload = () => {
+          const maxDim = 1100;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(ev.target?.result as string);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        img.onerror = (err) => reject(err);
+      };
+      reader.onerror = (err) => reject(err);
+    });
 
   const { data: rawRequests = [] } = useQuery({
     queryKey: ['maintenance', buildingId, userProfile?.uid],
@@ -101,10 +137,25 @@ const PrestatairePortal: React.FC = () => {
   };
 
   const updateMutation = useMutation({
-    mutationFn: (payload: { requestId: string; status: 'in_progress' | 'completed'; note: string }) =>
+    mutationFn: (payload: {
+      requestId: string;
+      status: 'in_progress' | 'completed';
+      note: string;
+      providerProposedCost?: number;
+      providerInvoiceRef?: string;
+      stepPhotos?: string[];
+    }) =>
       updateMaintenanceRequest(
         payload.requestId,
-        { status: payload.status },
+        {
+          status: payload.status,
+          ...(payload.providerProposedCost !== undefined
+            ? { providerProposedCost: payload.providerProposedCost }
+            : {}),
+          ...(payload.providerInvoiceRef
+            ? { providerInvoiceRef: payload.providerInvoiceRef }
+            : {}),
+        },
         {
           title:
             payload.status === 'completed'
@@ -113,12 +164,18 @@ const PrestatairePortal: React.FC = () => {
           note: payload.note,
           updatedBy: userProfile?.displayName || tr('Prestataire Agréé', 'مقدم خدمة معتمد'),
           updatedByRole: 'provider',
+          ...(payload.stepPhotos && payload.stepPhotos.length > 0
+            ? { stepPhotos: payload.stepPhotos }
+            : {}),
         }
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['maintenance', buildingId] });
       setActiveTicketId(null);
       setTechNote('');
+      setProposedCost('');
+      setInvoiceRef('');
+      setStepPhotos([]);
     },
   });
 
@@ -245,6 +302,13 @@ const PrestatairePortal: React.FC = () => {
                       onClick={() => {
                         setActiveTicketId(req.id);
                         setNextStatus(req.status === 'pending' ? 'in_progress' : 'completed');
+                        setProposedCost(
+                          req.providerProposedCost !== undefined
+                            ? String(req.providerProposedCost)
+                            : '',
+                        );
+                        setInvoiceRef(req.providerInvoiceRef || '');
+                        setStepPhotos([]);
                       }}
                     >
                       {t('providerPortal.updateBtn')}
@@ -263,7 +327,18 @@ const PrestatairePortal: React.FC = () => {
             </h3>
             <Form className="space-y-3" onSubmit={async () => {
               if (!techNote.trim()) throw new Error(tr('Rédigez le compte-rendu avant de l’envoyer.', 'اكتب التقرير قبل إرساله.'));
-              await updateMutation.mutateAsync({ requestId: activeTicketId, status: nextStatus, note: techNote.trim() });
+              const parsedCost =
+                proposedCost.trim() !== '' && Number.isFinite(Number(proposedCost)) && Number(proposedCost) >= 0
+                  ? Number(proposedCost)
+                  : undefined;
+              await updateMutation.mutateAsync({
+                requestId: activeTicketId,
+                status: nextStatus,
+                note: techNote.trim(),
+                providerProposedCost: parsedCost,
+                providerInvoiceRef: invoiceRef.trim() || undefined,
+                stepPhotos,
+              });
             }}>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -278,6 +353,35 @@ const PrestatairePortal: React.FC = () => {
                   <option value="completed">{t('providerPortal.stateCompleted')}</option>
                 </select>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {tr('Montant Devis / Facture TTC (MAD)', 'مبلغ المقايسة / الفاتورة (درهم)')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={proposedCost}
+                    onChange={(e) => setProposedCost(e.target.value)}
+                    placeholder="Ex: 850"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {tr('Référence Facture / Bon (optionnel)', 'مرجع الفاتورة / وصل التدخل')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={invoiceRef}
+                    onChange={(e) => setInvoiceRef(e.target.value)}
+                    placeholder="Ex: FAC-2026-104"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
+                  />
+                </div>
+              </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {t('providerPortal.techNoteLabel')}
@@ -291,6 +395,40 @@ const PrestatairePortal: React.FC = () => {
                   placeholder={t('providerPortal.techNotePlaceholder')}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  {tr("Photos d'intervention / Bon signé (optionnel)", 'صور التدخل / الوصل الموقع (اختياري)')}
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []).slice(0, 4);
+                    if (!files.length) return;
+                    const compressed = await Promise.all(files.map(compressProviderPhoto));
+                    setStepPhotos((prev) => [...prev, ...compressed].slice(0, 5));
+                    e.target.value = '';
+                  }}
+                  className="block w-full text-xs text-slate-600"
+                />
+                {stepPhotos.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {stepPhotos.map((src, idx) => (
+                      <div key={idx} className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200">
+                        <img src={src} alt="" className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => setStepPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute top-0.5 right-0.5 bg-slate-900/70 text-white text-[10px] rounded-full w-4 h-4 flex items-center justify-center"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="secondary" onClick={() => setActiveTicketId(null)}>

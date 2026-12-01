@@ -488,6 +488,71 @@ const SettingsForm: React.FC<SettingsProps> = ({ syndic, onUpdate }) => {
         </Form>
       </Card>
 
+      <Card className="border border-slate-200 space-y-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">
+            {tr(
+              "Gouvernance & Habilitations d'Accès (Cabinet & Conseil Syndical)",
+              'الحكامة وصلاحيات الولوج (المكتب ومجلس الاتحاد)',
+            )}
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {tr(
+              'Séparation des habilitations entre la gestion opérationnelle du cabinet et le contrôle consultatif des copropriétaires.',
+              'فصل الصلاحيات بين التسيير اليومي للمكتب والرقابة الاستشارية للملاك المشتركين.',
+            )}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="p-3 rounded-lg bg-teal-50/70 border border-teal-200 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-teal-950">
+                {tr('Syndic / Gestionnaire', 'السنديك / المسير الرئيسي')}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-700 text-white">
+                {tr('Actif', 'مفعل')}
+              </span>
+            </div>
+            <p className="text-teal-800">
+              {syndic.name} ·{' '}
+              {tr('Écriture complète, AG, clôtures et quitus.', 'صلاحية كاملة للتسيير والجموع وإبراء الذمة.')}
+            </p>
+          </div>
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-900">
+                {tr('Comptabilité & Co-Gestion', 'المحاسبة والتسيير المشترك')}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
+                {tr('Cabinet', 'المكتب')}
+              </span>
+            </div>
+            <p className="text-slate-600">
+              {tr(
+                'Saisie des encaissements, rapprochement bancaire CSV et suivi des pièces comptables.',
+                'تسجيل التحصيلات والتقارب البنكي وتتبع الوثائق المحاسبية.',
+              )}
+            </p>
+          </div>
+          <div className="p-3 rounded-lg bg-indigo-50/60 border border-indigo-200 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-indigo-950">
+                {tr('Conseil Syndical (Lecture)', 'مجلس الاتحاد (قراءة فقط)')}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                {tr('Transparence', 'شفافية')}
+              </span>
+            </div>
+            <p className="text-indigo-900/80">
+              {tr(
+                'Consultation en temps réel de la trésorerie collective, du fonds de réserve et des PV archivés sur le Portail Copropriétaire.',
+                'اطلاع فوري على الرصيد الجماعي وصندوق الاحتياط والمحاضر المؤرشفة عبر بوابة الملاك.',
+              )}
+            </p>
+          </div>
+        </div>
+      </Card>
+
       <Card className="border border-slate-200">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>

@@ -23,6 +23,7 @@ import type {
   ChatMessage,
   CmiCurrencyCode,
   CmiEnv,
+  CoproprieteImportRow,
   Document,
   GatewayEventRecord,
   Invoice,
@@ -31,6 +32,7 @@ import type {
   Notification,
   OfflineRequestType,
   PayPalCurrency,
+  PaymentMethod,
   PaymentPostingOptions,
   PaymentProof,
   Prestataire,
@@ -1421,3 +1423,57 @@ export const deleteMarketplaceItem = async (
 ): Promise<boolean> => {
   return remoteMutation('deleteMarketplaceItem', [itemId]);
 };
+
+export const importCoproprieteBatch = async (input: {
+  buildingId: string;
+  rows: import('../types').CoproprieteImportRow[];
+}): Promise<{
+  createdLotsCount: number;
+  createdResidentsCount: number;
+  createdArrearsCount: number;
+}> => {
+  return remoteMutation('importCoproprieteBatch', [input]);
+};
+
+export const submitPaymentProofsBatch = async (input: {
+  buildingId: string;
+  allocations: Array<{ chargeId: string; amount: number }>;
+  paymentMethod: PaymentMethod;
+  bankName: string;
+  referenceNumber: string;
+  bankTransactionDate?: string;
+  receiptNote?: string;
+  receiptUrl: string;
+}): Promise<PaymentProof[]> => {
+  return remoteMutation('submitPaymentProofsBatch', [input]);
+};
+
+export const recordAGShowOfHands = async (
+  agId: string,
+  resolutionId: string,
+  options?: {
+    defaultChoice?: 'for' | 'against' | 'abstain';
+    exceptions?: Record<string, 'for' | 'against' | 'abstain'>;
+    overrideExisting?: boolean;
+  },
+): Promise<AssembleeGenerale> => {
+  return remoteMutation(
+    'recordAGShowOfHands',
+    options === undefined ? [agId, resolutionId] : [agId, resolutionId, options],
+  );
+};
+
+export const recordMaintenanceExpense = async (input: {
+  buildingId: string;
+  requestId: string;
+  amount?: number;
+  category?: Transaction['category'];
+  fundType?: 'courant' | 'reserve';
+  description?: string;
+  invoiceNumber?: string;
+  allowOverdraft?: boolean;
+  overdraftOverrideReason?: string;
+}): Promise<{ transaction: Transaction; requestId: string }> => {
+  return remoteMutation('recordMaintenanceExpense', [input]);
+};
+

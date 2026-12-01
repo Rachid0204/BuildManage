@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import ArchiveBuildings from './ArchiveBuildings';
 import type { Building, Syndic } from '../../types';
 import Card from '../common/Card';
@@ -8,6 +9,12 @@ import { PlusIcon, PencilIcon, TrashIcon } from '../icons/IconComponents';
 import { useI18n } from '../../hooks/useI18n';
 import { useLegalFramework } from '../../hooks/useLegalFramework';
 import { getBuildingReserveRate } from '../../utils/security';
+import {
+  getChargesForBuilding,
+  getMaintenanceRequestsForBuilding,
+  getPaymentProofsForBuilding,
+} from '../../firebase/services';
+import { isChargeEffectivelyOverdue } from '../../shared/moroccoDate';
 import {
   PLAN_CATALOG,
   getBuildingCapacity,
@@ -832,6 +839,45 @@ const Buildings: React.FC<{
   const isExpired = !subscriptionCanWrite(syndic);
   const canAdd = !limitReached && !isExpired;
 
+  const triageQueries = useQueries({
+    queries: activeBuildings.map((b) => ({
+      queryKey: ['buildingTriage', b.id],
+      queryFn: async () => {
+        const [charges, proofs, maintenance] = await Promise.all([
+          getChargesForBuilding(b.id),
+          getPaymentProofsForBuilding(b.id),
+          getMaintenanceRequestsForBuilding(b.id),
+        ]);
+        const overdueMad =
+          charges
+            .filter((c) => c.status !== 'paid' && isChargeEffectivelyOverdue(c))
+            .reduce((sum, c) => {
+              const remCents = Math.max(
+                0,
+                Math.round((c.amount || 0) * 100) - Math.round((c.paidAmount || 0) * 100),
+              );
+              return sum + remCents;
+            }, 0) / 100;
+        const pendingProofsCount = proofs.filter((p) => p.status === 'pending').length;
+        const openMaintenanceCount = maintenance.filter((m) => m.status !== 'completed').length;
+        return { overdueMad, pendingProofsCount, openMaintenanceCount };
+      },
+      staleTime: 30_000,
+    })),
+  });
+
+  const triageByBuildingId = useMemo(() => {
+    const map = new Map<
+      string,
+      { overdueMad: number; pendingProofsCount: number; openMaintenanceCount: number }
+    >();
+    activeBuildings.forEach((b, idx) => {
+      const data = triageQueries[idx]?.data;
+      if (data) map.set(b.id, data);
+    });
+    return map;
+  }, [activeBuildings, triageQueries]);
+
   const handleOpenCreate = () => {
     setEditingBuilding(null);
     setIsModalOpen(true);
@@ -939,6 +985,7 @@ const Buildings: React.FC<{
             const occupiedLots = activeApts.filter(
               (a) => a.ownerId || a.tenantId
             ).length;
+            const triage = triageByBuildingId.get(building.id);
             return (
               <Card
                 key={building.id}
@@ -1011,6 +1058,31 @@ const Buildings: React.FC<{
                       </span>
                     </div>
                   </div>
+
+                  {/* Portfolio Triage Strip */}
+                  {triage && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {triage.overdueMad > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full font-bold bg-rose-50 text-rose-700 border border-rose-200 font-mono">
+                          {tr('Impayés :', 'متأخرات:')} {Math.round(triage.overdueMad).toLocaleString('fr-MA')} MAD
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          ✓ {tr('À jour', 'منتظم')}
+                        </span>
+                      )}
+                      {triage.pendingProofsCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          ⏳ {triage.pendingProofsCount} {tr('virement(s)', 'تحويلات')}
+                        </span>
+                      )}
+                      {triage.openMaintenanceCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                          🔧 {triage.openMaintenanceCount} {tr('incident(s)', 'أعطاب')}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {building.managerName && (
                     <p className="text-xs text-slate-600 mt-3">

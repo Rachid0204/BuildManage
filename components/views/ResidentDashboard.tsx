@@ -44,7 +44,11 @@ import type {
   Building,
   Resident,
 } from '../../types';
-import { generateQuittancePDF, exportResidentStatementPDF } from '../../services/pdfOnDemand';
+import {
+  generateQuittancePDF,
+  exportResidentStatementPDF,
+  generatePvAgPDF,
+} from '../../services/pdfOnDemand';
 import Loading from '../common/Loading';
 import QuittancePreviewModal from './finance/modals/QuittancePreviewModal';
 
@@ -948,6 +952,109 @@ const ResidentDashboard: React.FC = () => {
               </div>
             </Card>
 
+            {/* Owner-Only Collective Financial Transparency Summary (Zero Neighbor PII) */}
+            {isOwnerResident && activeBuilding?.financials && (
+              <Card className="p-4 sm:p-5 bg-white border border-slate-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-sm">
+                      {tr(
+                        'Transparence Financière de la Copropriété',
+                        'الشفافية المالية للملكية المشتركة',
+                      )}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {tr(
+                        'Situation collective des fonds et répartition des charges communes de la résidence',
+                        'الوضعية الجماعية لصناديق الإقامة وتوزيع المصاريف المشتركة',
+                      )}
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full self-start sm:self-center">
+                    {tr('Vue Copropriétaire', 'عرض الملاك المشتركين')}
+                  </span>
+                </div>
+                {(() => {
+                  const workingBalance = activeBuilding.financials.balance ?? 0;
+                  const reserveBalance = activeBuilding.financials.reserveFundBalance ?? 0;
+                  const txs = activeBuilding.financials.transactions || [];
+                  const reversedIds = new Set(
+                    txs.map((tx) => tx.reversalOf).filter(Boolean) as string[],
+                  );
+                  const categoryTotals = new Map<string, number>();
+                  for (const tx of txs) {
+                    if (
+                      tx.type === 'expense' &&
+                      !tx.reversalOf &&
+                      !reversedIds.has(tx.id)
+                    ) {
+                      const cat = tx.category || 'other_expense';
+                      categoryTotals.set(
+                        cat,
+                        Math.round(((categoryTotals.get(cat) || 0) + Math.abs(tx.amount)) * 100) /
+                          100,
+                      );
+                    }
+                  }
+                  const catLabels: Record<string, string> = {
+                    maintenance: tr('Maintenance & Réparations', 'الصيانة والإصلاحات'),
+                    utilities: tr('Eau & Électricité communes', 'الماء والكهرباء المشتركة'),
+                    cleaning: tr('Nettoyage & Ménage', 'النظافة'),
+                    security: tr('Gardiennage & Sécurité', 'الحراسة والأمن'),
+                    gardening: tr('Jardinage', 'البستنة'),
+                    insurance: tr('Assurance', 'التأمين'),
+                    management: tr('Frais de gestion', 'مصاريف التسيير'),
+                    other_expense: tr('Autres dépenses', 'مصاريف أخرى'),
+                  };
+                  const topCategories = [...categoryTotals.entries()]
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 4);
+
+                  return (
+                    <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="text-[11px] text-slate-500 block">
+                          {tr('Trésorerie Courante', 'رصيد الحساب الجاري')}
+                        </span>
+                        <span className="font-mono font-bold text-base text-slate-900 mt-0.5 block">
+                          {currencyFormatter.format(workingBalance)}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-lg bg-teal-50/60 border border-teal-200">
+                        <span className="text-[11px] text-teal-800 block">
+                          {tr('Fonds de Réserve (Travaux)', 'صندوق الاحتياط للأشغال')}
+                        </span>
+                        <span className="font-mono font-bold text-base text-teal-900 mt-0.5 block">
+                          {currencyFormatter.format(reserveBalance)}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+                        <span className="text-[11px] text-slate-500 block font-semibold">
+                          {tr('Principaux postes de dépenses :', 'أهم أبواب المصاريف المشتركة:')}
+                        </span>
+                        {topCategories.length > 0 ? (
+                          topCategories.map(([cat, amt]) => (
+                            <div key={cat} className="flex items-center justify-between gap-2">
+                              <span className="text-slate-700 truncate">
+                                {catLabels[cat] || cat}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-900 shrink-0">
+                                {currencyFormatter.format(amt)}
+                              </span>
+                            </div>
+                          ))
+                        ) : (
+                          <span className="text-slate-400 italic">
+                            {tr('Aucune dépense comptabilisée', 'لا توجد مصاريف مسجلة بعد')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </Card>
+            )}
+
             {/* Section: Pending Charges & Proofs */}
             {paymentNotice && <p role="status" className="p-3 rounded bg-emerald-50 text-emerald-800 text-sm">{paymentNotice}</p>}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1492,6 +1599,15 @@ const ResidentDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={async () => {
+                      if (previewDoc.url.startsWith('#pv-ag:') && activeBuilding) {
+                        const targetAgId = previewDoc.url.slice('#pv-ag:'.length);
+                        const ags = await getAssembleesGeneralesForBuilding(activeBuilding.id);
+                        const found = ags.find((a) => a.id === targetAgId);
+                        if (found) {
+                          await generatePvAgPDF(found, activeBuilding, activeSyndic || undefined);
+                          return;
+                        }
+                      }
                       if (previewDoc.url.startsWith('/api/uploads/')) {
                         await openAuthenticatedUpload(previewDoc.url, previewDoc.name);
                       } else {
@@ -1578,6 +1694,8 @@ const ResidentDashboard: React.FC = () => {
         onClose={() => setIsProofModalOpen(false)}
         charge={selectedPaymentCharge}
         pendingProofAmount={selectedChargePendingAmount}
+        availableCharges={myCharges}
+        allProofs={myProofs}
         building={activeBuilding}
         resident={currentResident}
         apartment={activeBuilding?.apartments.find(a => a.id === selectedPaymentCharge?.apartmentId)}

@@ -10,6 +10,7 @@ import {
   PencilIcon,
   TrashIcon,
   DocumentsIcon,
+  WhatsAppIcon,
 } from '../icons/IconComponents';
 import {
   getPrestatairesForBuilding,
@@ -25,6 +26,7 @@ import ServiceProvidersDirectory from './ServiceProvidersDirectory';
 import { useI18n } from '../../hooks/useI18n';
 import { notifyOperation } from '../../utils/formFeedback';
 import { useToast } from '../common/Toast';
+import { normalizeMoroccanWhatsAppNumber, openWhatsAppChat } from '../../utils/whatsapp';
 
 function formatAuditTimestamp(iso?: string, lang?: string): string {
   if (!iso) return '—';
@@ -158,6 +160,22 @@ const PrestataireCredentialsModal: React.FC<{
               <DocumentsIcon />
               <span>{tr("Fiche d'Accès PDF", 'تحميل بطاقة PDF')}</span>
             </Button>
+            {normalizeMoroccanWhatsAppNumber(prestataire.whatsapp || prestataire.phone) && (
+              <Button
+                type="button"
+                disabled={!password}
+                onClick={() => {
+                  if (!password) return;
+                  if (openWhatsAppChat(prestataire.whatsapp || prestataire.phone, shareText)) {
+                    onShareRecorded?.(prestataire.id, 'copy');
+                  }
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5"
+              >
+                <WhatsAppIcon />
+                <span>{tr('WhatsApp', 'واتساب')}</span>
+              </Button>
+            )}
             <Button onClick={handleCopy} disabled={!password}>
               {copied
                 ? tr('✓ Identifiants copiés !', '✓ تم نسخ البيانات!')
