@@ -127,12 +127,17 @@ export interface BackendMethods {
         | 'name'
         | 'address'
         | 'city'
+        | 'postalCode'
+        | 'ice'
+        | 'rc'
         | 'monthlySyndicFees'
+        | 'totalTantiemes'
         | 'reserveFundRate'
         | 'bankName'
         | 'bankRib'
         | 'managerName'
         | 'managerPhone'
+        | 'disableCommunityChat'
       >
     > & { syncApartmentFees?: boolean },
   ) => Promise<Building>;
@@ -201,6 +206,7 @@ export interface BackendMethods {
       title: string;
       content: string;
       priority?: 'normal' | 'urgent';
+      category?: Announcement['category'];
     },
   ) => Promise<Announcement>;
   deleteDocument: (docToDelete: Document) => Promise<boolean>;
@@ -394,6 +400,25 @@ export interface CoordinatedMethods {
   }>;
   markAllNotificationsAsRead: () => Promise<{ updated: number }>;
   deleteChatMessage: (messageId: string) => Promise<boolean>;
+  setResidentRole: (input: {
+    buildingId: string;
+    residentId: string;
+    isOwner: boolean;
+  }) => Promise<Resident>;
+  updateAnnouncement: (
+    buildingId: string,
+    announcementId: string,
+    updates: {
+      title: string;
+      content: string;
+      priority?: 'normal' | 'urgent';
+      category?: Announcement['category'];
+    },
+  ) => Promise<Announcement>;
+  deleteAnnouncement: (
+    buildingId: string,
+    announcementId: string,
+  ) => Promise<boolean>;
 }
 // The server supplies createdAt; the transport must not manufacture a new retry identity.
 export type CommandMethods = Omit<BackendMethods, 'addMaintenanceRequest'> &

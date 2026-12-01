@@ -69,15 +69,19 @@ const NotificationBell: React.FC = () => {
       navigate(targetLink);
     } else if (userProfile?.role === 'resident') {
       const tabMap: Record<string, string> = {
-        '/financials': 'payments',
+        '/financials': 'overview',
         '/maintenance': 'maintenance',
         '/announcements': 'overview',
-        '/ag': 'ag',
-        '/documents': 'documents',
+        '/ag': 'voting',
+        '/documents': 'overview',
         '/chat': 'chat',
-        '/marketplace': 'marketplace',
       };
-      const targetTab = tabMap[targetLink] || 'overview';
+      const targetTab =
+        targetLink === '/resident'
+          ? notification.type === 'maintenance'
+            ? 'maintenance'
+            : 'overview'
+          : tabMap[targetLink] || 'overview';
       window.dispatchEvent(
         new CustomEvent('syndik-resident-navigate', { detail: { tab: targetTab } })
       );

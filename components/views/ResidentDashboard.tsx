@@ -3,7 +3,7 @@ import ResidentPaymentModal from './ResidentPaymentModal';
 import React, { Suspense, useState, useMemo, useRef, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Camera, HelpCircle, Image as ImageIcon, LogOut } from 'lucide-react';
+import { Camera, Copy, HelpCircle, Image as ImageIcon, LogOut } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
@@ -18,7 +18,6 @@ import {
   QuittanceIcon,
   ChatIcon,
   PrestatairesIcon,
-  MarketplaceIcon,
   DocumentsIcon,
 } from '../icons/IconComponents';
 import NotificationBell from '../common/NotificationBell';
@@ -36,6 +35,7 @@ import {
   getAssembleesGeneralesForBuilding,
   getPrestatairesForBuilding,
   getSyndics,
+  openAuthenticatedUpload,
 } from '../../firebase/services';
 import type {
   MaintenanceRequest,
@@ -45,12 +45,11 @@ import type {
   Resident,
 } from '../../types';
 import { generateQuittancePDF, exportResidentStatementPDF } from '../../services/pdfOnDemand';
-import { getRecordedReserveSplit } from '../../utils/security';
 import Loading from '../common/Loading';
+import QuittancePreviewModal from './finance/modals/QuittancePreviewModal';
 
 const CommunityChat = React.lazy(() => import('./CommunityChat'));
 const ServiceProvidersDirectory = React.lazy(() => import('./ServiceProvidersDirectory'));
-const MarketplaceView = React.lazy(() => import('./MarketplaceView'));
 const ResidentAGVoting = React.lazy(() => import('./ResidentAGVoting'));
 const Maintenance = React.lazy(() => import('./Maintenance'));
 const ResidentHelpDrawer = React.lazy(() => import('../help/HelpDrawer'));
@@ -74,13 +73,9 @@ const ResidentDashboard: React.FC = () => {
       }),
     [language]
   );
-  const formatRecordedFund = (receipt: Quittance, fund: 'reserveFundAmount' | 'chargesCourantesAmount') => {
-    const split = getRecordedReserveSplit(receipt);
-    return split ? currencyFormatter.format(split[fund]) : tr('Non documenté', 'غير موثق');
-  };
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'voting' | 'maintenance' | 'chat' | 'providers' | 'marketplace'
+    'overview' | 'voting' | 'maintenance' | 'chat' | 'providers'
   >('overview');
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isProofModalOpen, setIsProofModalOpen] = useState(false);
@@ -97,7 +92,6 @@ const ResidentDashboard: React.FC = () => {
       if (tab === 'maintenance') setActiveTab('maintenance');
       else if (tab === 'ag' || tab === 'voting') setActiveTab('voting');
       else if (tab === 'chat') setActiveTab('chat');
-      else if (tab === 'marketplace') setActiveTab('marketplace');
       else if (tab === 'providers') setActiveTab('providers');
       else setActiveTab('overview');
     };
@@ -659,18 +653,6 @@ const ResidentDashboard: React.FC = () => {
                 24/7
               </span>
             </button>
-
-            <button
-              onClick={() => setActiveTab('marketplace')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
-                activeTab === 'marketplace'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span>🛍️</span>
-              <span>{t('residentPortal.tabMarketplace')}</span>
-            </button>
           </div>
         </div>
       </div>
@@ -702,21 +684,6 @@ const ResidentDashboard: React.FC = () => {
                   ? `${tr('Lot', 'شقة')} ${currentApartment.number}`
                   : tr('Copropriétaire', 'مالك مشترك')
               }
-              isResidentPortal={true}
-            />
-          )}
-
-          {activeTab === 'marketplace' && activeBuilding && (
-            <MarketplaceView
-              building={activeBuilding}
-              currentResidentId={currentResident?.id}
-              currentResidentName={currentResident?.name}
-              currentApartmentNumber={
-                currentApartment?.number
-                  ? `${tr('Lot', 'شقة')} ${currentApartment.number}`
-                  : tr('Copropriétaire', 'مالك مشترك')
-              }
-              currentPhone={currentResident?.phone || ''}
               isResidentPortal={true}
             />
           )}
@@ -954,10 +921,29 @@ const ResidentDashboard: React.FC = () => {
                     <strong>{activeBuilding?.bankName || tr('Non renseignée', 'غير محدد')}</strong>
                   </p>
                 </div>
-                <div className="bg-white px-3 py-1.5 rounded border border-teal-300 font-mono font-bold text-teal-900 text-sm select-all">
-                  {activeBuilding?.bankRib
-                    ? <>RIB : {activeBuilding.bankRib}</>
-                    : tr('Contactez votre syndic pour obtenir les coordonnées bancaires avant tout virement.', 'تواصل مع السنديك للحصول على المعلومات البنكية قبل أي تحويل.')}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="bg-white px-3 py-1.5 rounded border border-teal-300 font-mono font-bold text-teal-900 text-sm select-all">
+                    {activeBuilding?.bankRib
+                      ? <>RIB : {activeBuilding.bankRib}</>
+                      : tr('Contactez votre syndic pour obtenir les coordonnées bancaires avant tout virement.', 'تواصل مع السنديك للحصول على المعلومات البنكية قبل أي تحويل.')}
+                  </div>
+                  {activeBuilding?.bankRib && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(activeBuilding.bankRib!);
+                          showToast(tr('RIB copié dans le presse-papiers.', 'تم نسخ رقم الحساب البنكي.'), 'success');
+                        } catch {
+                          showToast(tr('Impossible de copier automatiquement le RIB.', 'تعذر نسخ رقم الحساب تلقائياً.'), 'error');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-300 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{tr('Copier le RIB', 'نسخ RIB')}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </Card>
@@ -999,6 +985,8 @@ const ResidentDashboard: React.FC = () => {
                       const activeChargeReceipts = myQuittances.filter(
                         (q) => q.chargeId === charge.id && !q.voidedAt
                       );
+                      const chargeApartment =
+                        myApartments.find((a) => a.id === charge.apartmentId) || currentApartment;
 
                       return (
                         <div
@@ -1053,11 +1041,14 @@ const ResidentDashboard: React.FC = () => {
                                       setIsDownloadingChargeQuit(charge.id);
                                       const matchingQuit = activeChargeReceipts[0];
                                       if (matchingQuit) {
+                                        const receiptApt =
+                                          myApartments.find((a) => a.id === matchingQuit.apartmentId) ||
+                                          chargeApartment;
                                         await generateQuittancePDF(
                                           matchingQuit,
                                           activeBuilding!,
                                           activeSyndic,
-                                          currentApartment,
+                                          receiptApt,
                                           currentResident
                                         );
                                       } else if (activeBuilding) {
@@ -1072,7 +1063,7 @@ const ResidentDashboard: React.FC = () => {
                                           generated,
                                           activeBuilding,
                                           activeSyndic,
-                                          currentApartment,
+                                          chargeApartment,
                                           currentResident
                                         );
                                       }
@@ -1104,7 +1095,9 @@ const ResidentDashboard: React.FC = () => {
                                         activeChargeReceipts[0],
                                         activeBuilding!,
                                         activeSyndic,
-                                        currentApartment,
+                                        myApartments.find(
+                                          (a) => a.id === activeChargeReceipts[0].apartmentId
+                                        ) || chargeApartment,
                                         currentResident
                                       )
                                     }
@@ -1315,8 +1308,15 @@ const ResidentDashboard: React.FC = () => {
                         className="py-2.5 flex items-center justify-between gap-2"
                       >
                         <div>
-                          <div className="font-mono font-bold text-teal-800 text-xs">
-                            {quit.quittanceNumber}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`font-mono font-bold text-xs ${quit.voidedAt ? 'text-rose-700 line-through' : 'text-teal-800'}`}>
+                              {quit.quittanceNumber}
+                            </span>
+                            {quit.voidedAt && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                {tr('Annulée', 'ملغى')}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-slate-500">
                             {quit.periodCovered} · {currencyFormatter.format(quit.amount)}
@@ -1330,21 +1330,23 @@ const ResidentDashboard: React.FC = () => {
                           >
                             {tr('Aperçu', 'معاينة')}
                           </button>
-                          <button
-                            onClick={() =>
-                              generateQuittancePDF(
-                                quit,
-                                activeBuilding!,
-                                activeSyndic,
-                                currentApartment,
-                                currentResident
-                              )
-                            }
-                            className="px-2.5 py-1 text-xs bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold rounded transition-colors flex items-center gap-1"
-                          >
-                            <QuittanceIcon />
-                            <span>PDF</span>
-                          </button>
+                          {!quit.voidedAt && (
+                            <button
+                              onClick={() =>
+                                generateQuittancePDF(
+                                  quit,
+                                  activeBuilding!,
+                                  activeSyndic,
+                                  myApartments.find((a) => a.id === quit.apartmentId) || currentApartment,
+                                  currentResident
+                                )
+                              }
+                              className="px-2.5 py-1 text-xs bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold rounded transition-colors flex items-center gap-1"
+                            >
+                              <QuittanceIcon />
+                              <span>PDF</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1486,16 +1488,27 @@ const ResidentDashboard: React.FC = () => {
             title={`${tr('Consultation Document Officiel', 'معاينة وثيقة رسمية')} — ${previewDoc.name}`}
             footer={
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {previewDoc.url && (
-                  <a
-                    href={previewDoc.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download={previewDoc.name}
+                {previewDoc.url && previewDoc.url !== '#' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (previewDoc.url.startsWith('/api/uploads/')) {
+                        await openAuthenticatedUpload(previewDoc.url, previewDoc.name);
+                      } else {
+                        const link = document.createElement('a');
+                        link.href = previewDoc.url;
+                        link.download = previewDoc.name;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors"
                   >
                     {tr('Ouvrir / Télécharger le document', 'فتح / تحميل الوثيقة')}
-                  </a>
+                  </button>
                 )}
                 <Button variant="secondary" onClick={() => setPreviewDocId(null)}>
                   {tr('Fermer', 'إغلاق')}
@@ -1816,174 +1829,13 @@ const ResidentDashboard: React.FC = () => {
       )}
 
       {/* Official Certificate Preview Modal for Resident */}
-      {selectedResidentQuittanceForPreview && (
-        <Modal
-          isOpen={!!selectedResidentQuittanceForPreview}
+      {selectedResidentQuittanceForPreview && activeBuilding && (
+        <QuittancePreviewModal
+          building={activeBuilding}
+          syndic={activeSyndic}
+          quittance={selectedResidentQuittanceForPreview}
           onClose={() => setSelectedResidentQuittanceForPreview(null)}
-          title={`${tr('Attestation de Quittance', 'شهادة وصل الأداء')} — ${
-            selectedResidentQuittanceForPreview.quittanceNumber
-          }`}
-          footer={
-            <div className="flex justify-between items-center w-full">
-              <span className="text-xs text-slate-500 font-mono hidden sm:inline">
-                {tr(
-                  `Reçu officiel certifié conforme (${selectedResidentQuittanceForPreview.legalCitationFr || legal.citations.statuteShortFr})`,
-                  `وصل رسمي مطابق للقانون (${selectedResidentQuittanceForPreview.legalCitationAr || legal.citations.statuteShortAr})`
-                )}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={() => setSelectedResidentQuittanceForPreview(null)}
-                >
-                  {tr('Fermer', 'إغلاق')}
-                </Button>
-                <Button
-                  onClick={() =>
-                    generateQuittancePDF(
-                      selectedResidentQuittanceForPreview,
-                      activeBuilding!,
-                      activeSyndic,
-                      currentApartment,
-                      currentResident
-                    )
-                  }
-                  className="bg-teal-700 hover:bg-teal-800 text-white flex items-center gap-1.5"
-                >
-                  <QuittanceIcon />
-                  <span>{tr('Télécharger le PDF', 'تحميل PDF')}</span>
-                </Button>
-              </div>
-            </div>
-          }
-        >
-          <div className="p-5 bg-slate-50 border-2 border-teal-800/40 rounded-xl space-y-4 text-slate-800">
-            {/* Header */}
-            <div className="text-center pb-3 border-b-2 border-teal-800/20">
-              <p className="text-[10px] font-bold tracking-widest text-teal-900 uppercase">
-                {tr(
-                  'ROYAUME DU MAROC  ·  SYNDICAT DES COPROPRIÉTAIRES',
-                  'المملكة المغربية  ·  اتحاد الملاك المشتركين'
-                )}
-              </p>
-              <h3 className="text-sm sm:text-base font-extrabold text-teal-950 mt-1 uppercase">
-                {tr(
-                  'Quittance de Paiement des Charges de Copropriété',
-                  'وصل أداء مساهمات الملكية المشتركة'
-                )}
-              </h3>
-              <p className="text-[10px] text-slate-500">
-                {tr(
-                  `${selectedResidentQuittanceForPreview.legalCitationFr || legal.citations.statuteShortFr} · Reçu libératoire officiel`,
-                  `${selectedResidentQuittanceForPreview.legalCitationAr || legal.citations.statuteShortAr} · وصل إبراء رسمي`
-                )}
-              </p>
-              <div className="inline-block bg-teal-100/70 border border-teal-300 text-teal-900 font-mono text-xs px-2.5 py-0.5 rounded font-bold mt-1.5">
-                {selectedResidentQuittanceForPreview.quittanceNumber}
-              </div>
-            </div>
-
-            {/* Entity Dual Info */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-white rounded border border-slate-200 space-y-1">
-                <span className="font-bold text-teal-800 block text-[10px] uppercase">
-                  {tr('Copropriété & Syndic', 'الإقامة والسنديك')}
-                </span>
-                <p className="font-bold text-slate-900">
-                  {activeBuilding?.name || selectedResidentQuittanceForPreview.buildingName}
-                </p>
-                <p className="text-slate-600">
-                  {activeBuilding?.address || tr('Adresse copropriété', 'عنوان الإقامة')}
-                </p>
-                <p className="text-slate-500 font-mono text-[11px]">
-                  {tr('Syndic :', 'السنديك :')}{' '}
-                  {activeSyndic?.name || selectedResidentQuittanceForPreview.syndicName}
-                </p>
-              </div>
-
-              <div className="p-3 bg-white rounded border border-slate-200 space-y-1">
-                <span className="font-bold text-teal-800 block text-[10px] uppercase">
-                  {tr('Copropriétaire', 'المالك المشترك')}
-                </span>
-                <p className="font-bold text-slate-900">
-                  {selectedResidentQuittanceForPreview.residentName}
-                </p>
-                <p className="text-slate-600 font-mono">
-                  {tr('Lot', 'شقة')} {selectedResidentQuittanceForPreview.apartmentNumber} ·{' '}
-                  {selectedResidentQuittanceForPreview.tantiemes} / 1000{' '}
-                  {tr('tantièmes', 'جزء')}
-                </p>
-                <p className="text-slate-500 font-mono text-[11px]">
-                  CIN :{' '}
-                  {selectedResidentQuittanceForPreview.residentCin ||
-                    currentResident?.cin ||
-                    tr('CIN vérifiée', 'بطاقة محققة')}
-                </p>
-              </div>
-            </div>
-
-            {/* Financial Detail */}
-            <div className="bg-white rounded border border-slate-200 p-3 space-y-2 text-xs">
-              <div className="flex justify-between items-center text-slate-700">
-                <span>
-                  {tr('Charges courantes', 'التكاليف الجارية')} (
-                  {selectedResidentQuittanceForPreview.periodCovered})
-                </span>
-                <span className="font-mono font-medium">
-                  {formatRecordedFund(selectedResidentQuittanceForPreview, 'chargesCourantesAmount')}
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-emerald-800">
-                <span>
-                  {tr(
-                    `Provision obligatoire Fonds de Réserve (${legal.citations.reserveFundRefFr})`,
-                    `مساهمة صندوق الاحتياط الإلزامية (${legal.citations.reserveFundRefAr})`
-                  )}
-                </span>
-                <span className="font-mono font-semibold">
-                  {formatRecordedFund(selectedResidentQuittanceForPreview, 'reserveFundAmount')}
-                </span>
-              </div>
-              <div className="pt-2 border-t border-slate-200 flex justify-between items-center font-bold text-slate-900 text-sm">
-                <span>{tr('TOTAL RÉGLÉ :', 'المجموع المؤدى :')}</span>
-                <span className="font-mono text-teal-900 text-base">
-                  {currencyFormatter.format(selectedResidentQuittanceForPreview.amount)}
-                </span>
-              </div>
-            </div>
-
-            {/* Release Mention */}
-            <p className="text-[11px] text-slate-600 italic bg-teal-50/60 p-2.5 rounded border border-teal-200">
-              {tr(
-                '« Le Syndic soussigné certifie avoir reçu ladite somme et délivre la présente quittance libératoire pour la période concernée. Situation comptable du lot : À JOUR. »',
-                '« يشهد وكيل الاتحاد (السنديك) الموقع أسفله بتوصل الاتحاد بالمبلغ المذكور ويسلم هذا الوصل المبرئ للذمة عن الفترة المعنية. الوضعية المحاسبية للشقة : مُسوّاة. »'
-              )}
-            </p>
-
-            {/* Official seal & Date */}
-            <div className="flex justify-between items-end pt-1">
-              <div className="text-[10px] text-slate-400 font-mono">
-                <div>
-                  {tr('Hash de certification :', 'رمز المصادقة :')}{' '}
-                  {selectedResidentQuittanceForPreview.id}
-                </div>
-                <div>
-                  {tr('Date :', 'التاريخ :')}{' '}
-                  {new Date(selectedResidentQuittanceForPreview.createdAt).toLocaleDateString(
-                    dateLocale
-                  )}
-                </div>
-              </div>
-
-              <div className="w-20 h-20 rounded-full border-2 border-dashed border-teal-700 flex flex-col items-center justify-center text-teal-800 font-mono text-[7px] text-center p-1 bg-teal-50/40">
-                <span className="font-bold text-[6px]">SYNDICAT COPRO</span>
-                <span className="font-extrabold text-[8px] text-teal-900">CERTIFIÉ</span>
-                <span className="font-bold text-[7px]">CONFORME</span>
-                <span className="text-[5px]">{legal.citations.stampCodeFr}</span>
-              </div>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
 
       {/* Change Password Modal */}
@@ -2071,7 +1923,7 @@ const ResidentDashboard: React.FC = () => {
         aria-label={tr('Navigation mobile copropriétaire', 'تنقل الجوال للمالك المشترك')}
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-lg pb-safe"
       >
-        <div className={`grid ${isOwnerResident ? 'grid-cols-6' : 'grid-cols-5'} h-16`}>
+        <div className={`grid ${isOwnerResident ? 'grid-cols-5' : 'grid-cols-4'} h-16`}>
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -2119,17 +1971,6 @@ const ResidentDashboard: React.FC = () => {
           >
             <span className="text-base leading-none">💬</span>
             <span className="truncate max-w-[56px]">{t('residentPortal.mobileChat')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('marketplace')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-              activeTab === 'marketplace' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <span className="text-base leading-none">🛍️</span>
-            <span className="truncate max-w-[56px]">{t('residentPortal.mobileMarketplace')}</span>
           </button>
 
           <button

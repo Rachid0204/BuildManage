@@ -619,23 +619,6 @@ export const openAuthenticatedUpload = async (
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 };
 
-export const getBuildingsForSyndic = async (
-  syndicId: string,
-): Promise<Building[]> => {
-  await syncAllSharedStateFromServer();
-  const syndics = readSnapshot<Syndic[]>(STORAGE_KEYS.SYNDICS, []);
-  const targetSyndic = syndics.find((s) => s.id === syndicId && !s.archivedAt);
-  return (targetSyndic?.buildings || [])
-    .filter((b) => !b.archivedAt)
-    .map((b) => ({
-      ...b,
-      residents: b.residents
-        .filter((r) => !r.archivedAt)
-        .map((r) => ({ ...r, ...ephemeralInvitation(r.id) })),
-      apartments: b.apartments.filter((a) => !a.archivedAt),
-    }));
-};
-
 export const addBuilding = async (
   syndicId: string,
   buildingData: AddBuildingCommand['building'],
@@ -651,12 +634,17 @@ export const updateBuilding = async (
       | 'name'
       | 'address'
       | 'city'
+      | 'postalCode'
+      | 'ice'
+      | 'rc'
       | 'monthlySyndicFees'
+      | 'totalTantiemes'
       | 'reserveFundRate'
       | 'bankName'
       | 'bankRib'
       | 'managerName'
       | 'managerPhone'
+      | 'disableCommunityChat'
     >
   > & { syncApartmentFees?: boolean },
 ) => {
@@ -1221,15 +1209,48 @@ export const updateMaintenanceRequest = async (
   return remoteMutation('updateMaintenanceRequest', [id, updates, stepInfo]);
 };
 
+export const setResidentRole = async (input: {
+  buildingId: string;
+  residentId: string;
+  isOwner: boolean;
+}): Promise<Resident> => {
+  return remoteMutation('setResidentRole', [input]);
+};
+
 export const addAnnouncement = async (
   buildingId: string,
   announcementData: {
     title: string;
     content: string;
     priority?: 'normal' | 'urgent';
+    category?: Announcement['category'];
   },
 ): Promise<Announcement> => {
   return remoteMutation('addAnnouncement', [buildingId, announcementData]);
+};
+
+export const updateAnnouncement = async (
+  buildingId: string,
+  announcementId: string,
+  updates: {
+    title: string;
+    content: string;
+    priority?: 'normal' | 'urgent';
+    category?: Announcement['category'];
+  },
+): Promise<Announcement> => {
+  return remoteMutation('updateAnnouncement', [
+    buildingId,
+    announcementId,
+    updates,
+  ]);
+};
+
+export const deleteAnnouncement = async (
+  buildingId: string,
+  announcementId: string,
+): Promise<boolean> => {
+  return remoteMutation('deleteAnnouncement', [buildingId, announcementId]);
 };
 
 const MAX_DOCUMENT_UPLOAD_BYTES = 5 * 1024 * 1024;

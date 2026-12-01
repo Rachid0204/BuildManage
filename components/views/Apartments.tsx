@@ -404,10 +404,27 @@ const BulkApartmentModal: React.FC<BulkApartmentModalProps> = ({
   const [coproType, setCoproType] = useState<Apartment['coproType']>('apartment');
   const [defaultArea, setDefaultArea] = useState('85');
   const [monthlyFees, setMonthlyFees] = useState(String(defaultMonthlyFees ?? 250));
-  const [distributeTantiemes, setDistributeTantiemes] = useState(true);
+  const existingAllocatedTantiemes = useMemo(
+    () =>
+      existingApartments
+        .filter((a) => !a.archivedAt)
+        .reduce((sum, a) => sum + (a.tantiemes ?? 0), 0),
+    [existingApartments]
+  );
+  const remainingTargetTantiemes = Math.max(
+    0,
+    (totalTantiemes > 0 ? totalTantiemes : 1000) - existingAllocatedTantiemes
+  );
+  const [distributeTantiemes, setDistributeTantiemes] = useState(
+    () => remainingTargetTantiemes > 0
+  );
   const [fixedTantiemes, setFixedTantiemes] = useState('50');
   const [previewRows, setPreviewRows] = useState<DraftBulkApartment[]>([]);
   const [wasCapped, setWasCapped] = useState(false);
+
+  useEffect(() => {
+    setDistributeTantiemes(remainingTargetTantiemes > 0);
+  }, [isOpen, remainingTargetTantiemes]);
 
   const existingNumbersSet = useMemo(
     () =>
@@ -443,11 +460,11 @@ const BulkApartmentModal: React.FC<BulkApartmentModalProps> = ({
     const totalUnits = Math.min(MAX_BULK_LOTS, rawTotalUnits);
     setWasCapped(rawTotalUnits > MAX_BULK_LOTS);
 
-    const targetTotal = totalTantiemes > 0 ? totalTantiemes : 1000;
+    const poolToDistribute = remainingTargetTantiemes;
     const baseTantieme =
-      distributeTantiemes && totalUnits > 0 ? Math.floor(targetTotal / totalUnits) : fixedTantiemeVal;
+      distributeTantiemes && totalUnits > 0 ? Math.floor(poolToDistribute / totalUnits) : fixedTantiemeVal;
     const remainderTantiemes =
-      distributeTantiemes && totalUnits > 0 ? targetTotal - baseTantieme * totalUnits : 0;
+      distributeTantiemes && totalUnits > 0 ? poolToDistribute - baseTantieme * totalUnits : 0;
 
     const rows: DraftBulkApartment[] = [];
     let seqCounter = existingApartments.filter((a) => !a.archivedAt).length + 1;

@@ -48,8 +48,6 @@ const Header: React.FC<HeaderProps> = ({
     ag: { fr: 'Assemblées Générales', ar: 'الجمعيات العامة' },
     prestataires: { fr: 'Prestataires & Contrats', ar: 'مقدمو الخدمات والعقود' },
     chat: { fr: 'Messagerie Communautaire', ar: 'فضاء التواصل والمحادثات' },
-    marketplace: { fr: 'Souk des Résidents', ar: 'سوق الجيران' },
-    analytics: { fr: 'Rapports & Statistiques', ar: 'التقارير والإحصائيات' },
     announcements: { fr: 'Annonces Officielles', ar: 'الإعلانات الرسمية' },
     documents: { fr: 'Archives & Documents', ar: 'الأرشيف والوثائق' },
     settings: { fr: 'Paramètres du Cabinet', ar: 'إعدادات المكتب' },

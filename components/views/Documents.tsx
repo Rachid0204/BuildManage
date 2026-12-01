@@ -26,7 +26,18 @@ const Documents: React.FC<{
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadVisibility, setUploadVisibility] = useState<NonNullable<Document['visibility']>>('all');
+  const [uploadCategory, setUploadCategory] = useState<NonNullable<Document['category']>>('reglement_copropriete');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | NonNullable<Document['category']>>('all');
   const [previewDoc, setPreviewDoc] = useState<Document | null>(null);
+
+  const categoryLabels: Record<NonNullable<Document['category']>, { fr: string; ar: string }> = {
+    reglement_copropriete: { fr: 'Règlement de copropriété', ar: 'نظام الملكية المشتركة' },
+    pv_ag: { fr: "Procès-verbal d'AG", ar: 'محضر الجمع العام' },
+    contrat: { fr: 'Contrat prestataire', ar: 'عقد مقدم خدمة' },
+    budget: { fr: 'Budget & Comptabilité', ar: 'الميزانية والمحاسبة' },
+    assurance: { fr: 'Assurance immeuble', ar: 'تأمين العمارة' },
+    autre: { fr: 'Autre document', ar: 'وثيقة أخرى' },
+  };
 
   const visibilityLabel = (vis?: Document['visibility']) => {
     if (vis === 'syndic_only') {
@@ -47,9 +58,9 @@ const Documents: React.FC<{
     };
   };
 
-  const sortedDocuments = [...documents].sort(
-    (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
-  );
+  const sortedDocuments = [...documents]
+    .filter((d) => categoryFilter === 'all' || (d.category || 'autre') === categoryFilter)
+    .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
 
   const [resolvedPreviewUrl, setResolvedPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -114,8 +125,15 @@ const Documents: React.FC<{
   };
 
   const uploadMutation = useMutation({
-    mutationFn: ({ file, visibility }: { file: File; visibility: NonNullable<Document['visibility']> }) =>
-      uploadDocument(building.id, file, { visibility }),
+    mutationFn: ({
+      file,
+      visibility,
+      category,
+    }: {
+      file: File;
+      visibility: NonNullable<Document['visibility']>;
+      category: NonNullable<Document['category']>;
+    }) => uploadDocument(building.id, file, { visibility, category }),
     onMutate: () => setIsUploading(true),
     onSuccess: (createdDoc) => {
       queryClient.invalidateQueries({ queryKey: ['syndics'] });
@@ -168,7 +186,7 @@ const Documents: React.FC<{
         e.target.value = '';
         return;
       }
-      uploadMutation.mutate({ file, visibility: uploadVisibility });
+      uploadMutation.mutate({ file, visibility: uploadVisibility, category: uploadCategory });
     }
   };
 
@@ -207,6 +225,25 @@ const Documents: React.FC<{
         </div>
 
         <div className="relative flex flex-wrap items-center gap-2">
+          <label htmlFor="doc-category-select" className="sr-only">
+            {tr('Catégorie du document', 'فئة الوثيقة')}
+          </label>
+          <select
+            id="doc-category-select"
+            value={uploadCategory}
+            onChange={(e) =>
+              setUploadCategory(e.target.value as NonNullable<Document['category']>)
+            }
+            disabled={isUploading}
+            className="px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-teal-500"
+          >
+            {(Object.keys(categoryLabels) as Array<NonNullable<Document['category']>>).map((cat) => (
+              <option key={cat} value={cat}>
+                {tr(categoryLabels[cat].fr, categoryLabels[cat].ar)}
+              </option>
+            ))}
+          </select>
+
           <label htmlFor="doc-visibility-select" className="sr-only">
             {tr('Visibilité du document', 'إتاحة الوثيقة')}
           </label>
@@ -241,6 +278,36 @@ const Documents: React.FC<{
         </div>
       </div>
 
+      {documents.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('all')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+              categoryFilter === 'all'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {tr('Tous', 'الكل')} ({documents.length})
+          </button>
+          {(Object.keys(categoryLabels) as Array<NonNullable<Document['category']>>).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(cat)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                categoryFilter === cat
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {tr(categoryLabels[cat].fr, categoryLabels[cat].ar)}
+            </button>
+          ))}
+        </div>
+      )}
+
       <Card className="border border-slate-200 overflow-hidden !p-0">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-xs sm:text-sm">
@@ -248,6 +315,9 @@ const Documents: React.FC<{
               <tr>
                 <th className="px-6 py-3 text-start text-xs font-bold text-slate-500 uppercase tracking-wider">
                   {t('documents.table.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  {tr('Catégorie', 'الفئة')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-bold text-slate-500 uppercase tracking-wider">
                   {tr('Visibilité', 'الإتاحة')}
@@ -266,6 +336,7 @@ const Documents: React.FC<{
             <tbody className="bg-white divide-y divide-slate-100">
               {sortedDocuments.map((docItem) => {
                 const visBadge = visibilityLabel(docItem.visibility);
+                const catInfo = categoryLabels[docItem.category || 'autre'] || categoryLabels.autre;
                 return (
                 <tr key={docItem.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4 whitespace-nowrap font-semibold text-teal-800">
@@ -277,6 +348,11 @@ const Documents: React.FC<{
                       <FileText className="w-4 h-4 text-teal-600 shrink-0" />
                       <span>{docItem.name}</span>
                     </button>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                      {tr(catInfo.fr, catInfo.ar)}
+                    </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${visBadge.cls}`}>

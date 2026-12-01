@@ -30,8 +30,6 @@ const Maintenance = React.lazy(() => import('../../components/views/Maintenance'
 const AssembleeGenerale = React.lazy(() => import('../../components/views/AssembleeGenerale'));
 const Prestataires = React.lazy(() => import('../../components/views/Prestataires'));
 const CommunityChat = React.lazy(() => import('../../components/views/CommunityChat'));
-const MarketplaceView = React.lazy(() => import('../../components/views/MarketplaceView'));
-const Analytics = React.lazy(() => import('../../components/views/Analytics'));
 const Settings = React.lazy(() => import('../../components/views/Settings'));
 const HelpCenter = React.lazy(() => import('../../components/views/HelpCenter'));
 
@@ -47,8 +45,6 @@ const VIEW_TO_ROUTE: Record<View, string> = {
   ag: '/ag',
   prestataires: '/prestataires',
   chat: '/chat',
-  marketplace: '/marketplace',
-  analytics: '/analytics',
   settings: '/settings',
   help: '/help',
 };
@@ -532,36 +528,6 @@ const SyndicPortal: React.FC = () => {
               element={
                 selectedBuilding ? (
                   <CommunityChat key={selectedBuilding.id} building={selectedBuilding} />
-                ) : (
-                  <Navigate to="/buildings" replace />
-                )
-              }
-            />
-
-            <Route
-              path="/marketplace"
-              element={
-                selectedBuilding ? (
-                  <MarketplaceView
-                    key={selectedBuilding.id}
-                    building={selectedBuilding}
-                    currentResidentId={userProfile?.uid || ''}
-                    currentResidentName={syndic?.name || userProfile?.displayName || ''}
-                    currentApartmentNumber={tr('Bureau Syndic', 'مكتب السنديك')}
-                    currentPhone={syndic?.phone || ''}
-                    isResidentPortal={false}
-                  />
-                ) : (
-                  <Navigate to="/buildings" replace />
-                )
-              }
-            />
-
-            <Route
-              path="/analytics"
-              element={
-                selectedBuilding ? (
-                  <Analytics key={selectedBuilding.id} building={selectedBuilding} />
                 ) : (
                   <Navigate to="/buildings" replace />
                 )

@@ -568,44 +568,11 @@ export const SYNDIC_GUIDES: UserGuideArticle[] = [
     ],
   },
   {
-    id: 'syndic-marketplace',
-    role: 'syndic',
-    categoryFr: 'Archives & Communication',
-    categoryAr: 'الأرشيف والتواصل',
-    contextKeys: ['marketplace'],
-    estimatedMinutes: 2,
-    titleFr: 'Modérer Le Souk de la Résidence',
-    titleAr: 'إدارة ومراقبة سوق الإقامة',
-    summaryFr:
-      'Supervisez les petites annonces publiées entre voisins, échangez en message privé avec un annonceur ou retirez une annonce non conforme.',
-    summaryAr:
-      'راقب الإعلانات المنشورة بين الجيران، تواصل مع صاحب الإعلان أو احذف أي إعلان غير ملائم.',
-    steps: [
-      {
-        titleFr: 'Consulter les annonces actives et modérer si besoin',
-        titleAr: 'مراجعة الإعلانات النشطة وحذف المخالف منها عند الحاجة',
-        bodyFr:
-          'Dans « Souk des Résidents », filtrez les annonces par catégorie ou statut. En tant que Syndic gestionnaire, vous pouvez clôturer ou supprimer une annonce inappropriée (les fils privés associés sont purgés proprement).',
-        bodyAr:
-          'في «سوق الجيران»، استعرض الإعلانات المصنفة. بصفتك سنديكاً يمكنك إغلاق أو حذف أي إعلان غير مناسب مع تنظيف الرسائل المرتبطة به.',
-        screenshot: {
-          src: '/guides/screenshots/syndic/marketplace.jpg',
-          altFr: 'Vue Le Souk de la Résidence avec cartes d’annonces et outils de modération Syndic',
-          altAr: 'واجهة سوق الإقامة مع الإعلانات وأدوات إشراف السنديك',
-          captionFr:
-            'Modération bienveillante du Souk interne de la copropriété.',
-          captionAr:
-            'إشراف سلس على سوق الجيران الداخلي للإقامة.',
-        },
-      },
-    ],
-  },
-  {
     id: 'syndic-settings-billing',
     role: 'syndic',
     categoryFr: 'Cabinet & Abonnement SaaS',
     categoryAr: 'المكتب واشتراك المنصة',
-    contextKeys: ['settings', 'analytics', 'billing'],
+    contextKeys: ['settings', 'billing'],
     estimatedMinutes: 4,
     titleFr: 'Paramètres Cabinet, Rapports & Renouvellement SaaS (CMI, PayPal, RIB, Espèces & Factures PDF)',
     titleAr: 'إعدادات المكتب، التقارير وتجديد الاشتراك (CMI، PayPal، RIB، نقداً والفواتير PDF)',

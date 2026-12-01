@@ -383,10 +383,23 @@ function pushUserNotification(
   const account = (transactionState.syndik_prod_registered_users_v1 || []).find(
     (u: any) => !u.disabled && u.uid === uid,
   );
-  if (account?.email && mailIsConfigured())
+  const rawResId = uid.replace(/^(user-res-|res-)/, "");
+  const residentAccount = (
+    transactionState.syndik_prod_resident_accounts_v1 || []
+  ).find((a: any) => !a.disabled && a.residentId === rawResId);
+  const residentRecord = (b?.residents || []).find(
+    (r: any) => !r.archivedAt && (r.id === rawResId || r.id === uid),
+  );
+  const recipientEmail = (
+    account?.email ||
+    residentAccount?.email ||
+    residentRecord?.email ||
+    ""
+  ).trim();
+  if (recipientEmail && mailIsConfigured())
     queueMail(
       transactionState,
-      account.email,
+      recipientEmail,
       title,
       `${message}\n\n${process.env.PUBLIC_APP_URL || "http://localhost:3000"}`,
     );
@@ -416,7 +429,7 @@ function notice(
   title: string,
   message: string,
   type: string,
-  link?: string,
+  link = "/resident",
 ) {
   const regUsers = transactionState.syndik_prod_registered_users_v1 || [];
   const account = regUsers.find(
@@ -646,6 +659,8 @@ async function runOperation(
       "reconcileBankStatementCSV",
       "addTransaction",
       "addAnnouncement",
+      "updateAnnouncement",
+      "deleteAnnouncement",
       "setOpeningBalances",
       "closeFinancialPeriod",
       "reopenFinancialPeriod",
@@ -730,13 +745,43 @@ async function runOperation(
       args[1] = TransactionSchema.parse(args[1]);
       args[1].paymentId = `journal:${operationId}`;
     }
-    if (operation === "addAnnouncement")
+    if (operation === "addAnnouncement") {
+      const allowedAnnCat = ["general", "travaux", "coupure_eau_elec", "ag", "securite"] as const;
+      const cat = allowedAnnCat.includes(args[1]?.category) ? args[1].category : undefined;
       args[1] = {
         title: str(args[1]?.title, 200),
         content: str(args[1]?.content, 10000),
         priority: args[1]?.priority === "urgent" ? "urgent" : "normal",
+        ...(cat ? { category: cat } : {}),
         date: new Date().toISOString(),
       };
+    }
+    if (operation === "updateAnnouncement" || operation === "deleteAnnouncement") {
+      const annId = str(args[1], 120);
+      b.announcements = b.announcements || [];
+      const idx = b.announcements.findIndex((a: any) => a.id === annId);
+      check(idx >= 0, "Annonce introuvable.", 404);
+      if (operation === "deleteAnnouncement") {
+        b.announcements.splice(idx, 1);
+        appendAudit(transactionState, actor, operation, b.id, { announcementId: annId });
+        return true;
+      }
+      const allowedAnnCat = ["general", "travaux", "coupure_eau_elec", "ag", "securite"] as const;
+      const updates = object(args[2]);
+      const cat = allowedAnnCat.includes(updates.category as any)
+        ? updates.category
+        : b.announcements[idx].category;
+      const updatedAnn = {
+        ...b.announcements[idx],
+        title: str(updates.title, 200),
+        content: str(updates.content, 10000),
+        priority: updates.priority === "urgent" ? "urgent" : "normal",
+        ...(cat ? { category: cat } : {}),
+      };
+      b.announcements[idx] = updatedAnn;
+      appendAudit(transactionState, actor, operation, b.id, { announcementId: annId });
+      return updatedAnn;
+    }
     if (
       [
         "setOpeningBalances",
@@ -859,13 +904,53 @@ async function runOperation(
       apartmentId: apt.id, previousOwnerId, ownerId: apt.ownerId, reason, operationId,
     });
     return apt;
+  } else if (operation === "setResidentRole") {
+    const input = object(args[0]);
+    b = buildingFor(actor, str(input.buildingId));
+    buildingId = b.id;
+    canWrite(actor, b);
+    const residentId = str(input.residentId, 120);
+    const nextIsOwner = z.boolean().parse(input.isOwner);
+    const target = (b.residents || []).find(
+      (x: any) => x.id === residentId && !x.archivedAt,
+    );
+    check(target, "Résident introuvable.", 404);
+    const hasLinkedLots = (b.apartments || []).some(
+      (a: any) =>
+        !a.archivedAt &&
+        (a.ownerId === residentId || a.tenantId === residentId),
+    );
+    check(
+      !hasLinkedLots,
+      "Retirez d'abord les lots associés avant de changer le statut Propriétaire / Locataire.",
+      409,
+    );
+    target.isOwner = nextIsOwner;
+    for (const acc of transactionState.syndik_prod_resident_accounts_v1 || []) {
+      if (acc.residentId === residentId) acc.isOwner = nextIsOwner;
+    }
+    for (const u of transactionState.syndik_prod_registered_users_v1 || []) {
+      if (
+        u?.uid === `user-res-${residentId}` ||
+        u?.uid === `res-${residentId}` ||
+        u?.profile?.residentId === residentId
+      ) {
+        if (u.profile) u.profile.isOwner = nextIsOwner;
+      }
+    }
+    appendAudit(transactionState, actor, operation, b.id, {
+      residentId,
+      isOwner: nextIsOwner,
+      operationId,
+    });
+    return target;
   } else if (operation === "addResident" || operation === "updateResident") {
     const r = ResidentSchema.parse(args[0]);
     b = buildingFor(actor, r.buildingId);
     buildingId = b.id;
     canWrite(actor, b);
     r.syndicId = b.syndicId;
-    r.email = r.email.toLowerCase();
+    r.email = (r.email || "").trim().toLowerCase();
     for (const field of secretFields) Reflect.deleteProperty(r, field);
     if (operation === "addResident" && r.apartmentId)
       check(
@@ -873,6 +958,7 @@ async function runOperation(
         "Lot non lié.",
         400,
       );
+    let wantsAccount = false;
     if (operation === "updateResident") {
       const old = b.residents.find((x: any) => x.id === r.id);
       check(old, "Résident introuvable.", 404);
@@ -880,21 +966,65 @@ async function runOperation(
         (r.apartmentId === undefined || (r.apartmentId || undefined) === old.apartmentId),
         "Utilisez une affectation explicite du lot pour modifier les associations.", 409);
       r.apartmentId = old.apartmentId;
-      if (old.email.trim().toLowerCase() !== r.email && firebaseLinkedResidentIds(state).has(old.id))
+      const oldEmail = (old.email || "").trim().toLowerCase();
+      if (oldEmail !== r.email && firebaseLinkedResidentIds(state).has(old.id))
         throw new OperationError(LINKED_RESIDENT_EMAIL_MESSAGE, 409, LINKED_RESIDENT_EMAIL_CODE);
-      if (old.hasAccount && old.email.toLowerCase() !== r.email)
+      if (old.hasAccount) {
+        check(
+          Boolean(r.email),
+          "Un résident disposant d'un compte portail doit conserver une adresse email valide.",
+          400,
+        );
+        wantsAccount = true;
+      }
+      if (old.hasAccount && oldEmail !== r.email)
         changedCredentials = { kind: "Resident", id: r.id! };
     } else {
       const apt = b.apartments.find((a: any) => a.id === r.apartmentId);
       check(!apt || !(r.isOwner ? apt.ownerId : apt.tenantId),
         "Lot déjà occupé. Utilisez une affectation explicite du lot.", 409);
+      if (args[1] === true) {
+        check(
+          Boolean(r.email),
+          "Adresse email requise pour créer un accès portail.",
+          400,
+        );
+      }
+      if (!r.email) args[1] = false;
+      wantsAccount = Boolean(r.email && args[1] !== false);
       delete r.id;
     }
-    check(
-      emailAvailable(r.email, "residentId", r.id),
-      "Email déjà lié à un compte.",
-      409,
-    );
+    if (r.email) {
+      check(
+        !(b.residents || []).some(
+          (x: any) =>
+            !x.archivedAt &&
+            x.id !== r.id &&
+            String(x.email || "").trim().toLowerCase() === r.email,
+        ),
+        "Email déjà lié à un compte.",
+        409,
+      );
+      if (wantsAccount) {
+        check(
+          emailAvailable(r.email, "residentId", r.id),
+          "Email déjà lié à un compte.",
+          409,
+        );
+      } else {
+        const nonResidentConflict =
+          (transactionState.syndik_prod_prestataire_accounts_v1 || []).some(
+            (u: any) => !u.disabled && u.email?.toLowerCase() === r.email,
+          ) ||
+          (transactionState.syndik_prod_registered_users_v1 || []).some(
+            (u: any) =>
+              !u.disabled &&
+              u.email?.toLowerCase() === r.email &&
+              u.profile?.role !== "resident",
+          );
+        check(!nonResidentConflict, "Email déjà lié à un compte.", 409);
+      }
+    }
     args[0] = r;
   } else if (
     [
@@ -1415,7 +1545,7 @@ async function runOperation(
           "Suivi intervention",
           `${label} : ${maintenanceStatusFr(request.status, false)}`,
           "maintenance",
-          "/maintenance",
+          "/resident",
         );
       }
       appendAudit(transactionState, actor, operation, b.id);
@@ -1626,6 +1756,13 @@ async function runOperation(
         ? m.badge.trim().slice(0, 40)
         : undefined;
     let channelId = str(m.channelId, 200).trim();
+    if (b.disableCommunityChat && !isManager && channelId !== "syndic" && !peerIsSyndic) {
+      check(
+        false,
+        "La messagerie de voisinage est désactivée par le syndic pour cet immeuble.",
+        409,
+      );
+    }
     let marketplaceMeta: Record<string, any> = {};
     if (m.marketplaceItemId) {
       const item = (transactionState.syndik_prod_marketplace_v1 || []).find(
@@ -1955,7 +2092,7 @@ async function runOperation(
         "Nouvel avis de charges",
         `${invoice.invoiceNumber} : ${invoice.totalAmount} MAD`,
         "invoice",
-        "/financials",
+        "/resident",
       );
   if (operation === "submitPaymentProof" && actor.role === "resident") {
     notifyCabinetSyndics(
@@ -1974,7 +2111,7 @@ async function runOperation(
         args[1].priority === "urgent" ? "Annonce urgente" : "Nouvelle annonce",
         args[1].title,
         "announcement",
-        "/announcements",
+        "/resident",
       );
   if (operation === "addMaintenanceRequest" && actor.role === "resident") {
     notifyCabinetSyndics(
@@ -2010,9 +2147,10 @@ async function runOperation(
             "Suivi intervention",
             statusText,
             "maintenance",
-            "/maintenance",
+            "/resident",
           );
-        } else if (actor.role === "provider") {
+        }
+        if (actor.role === "provider") {
           notifyCabinetSyndics(
             b,
             "Suivi intervention prestataire",

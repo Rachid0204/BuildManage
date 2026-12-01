@@ -11,6 +11,7 @@ import {
   sendChatMessage,
   toggleChatMessageLike,
   deleteChatMessage,
+  updateBuilding,
 } from '../../firebase/services';
 import Loading from '../common/Loading';
 import { useToast } from '../common/Toast';
@@ -49,7 +50,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const CHANNELS: ChannelDef[] = [
+  const ALL_CHANNELS: ChannelDef[] = [
     {
       id: 'general',
       name: tr('Canal Général de la Résidence', 'القناة العامة للإقامة'),
@@ -81,17 +82,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       ),
       icon: '🤝',
     },
-    {
-      id: 'marketplace',
-      name: tr('Le Souk des Résidents (Discussions)', 'سوق الإقامة (مناقشات)'),
-      type: 'marketplace',
-      description: tr(
-        'Échanges, offres et négociations entre voisins sur les annonces du Souk.',
-        'تبادلات، عروض ومفاوضات بين الجيران حول إعلانات سوق الإقامة.'
-      ),
-      icon: '🛍️',
-      badge: tr('Souk', 'السوق'),
-    },
   ];
 
   const PRESET_TOPIC_PILLS = [
@@ -103,6 +93,18 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   ];
 
   const isSyndicUser = !isResidentPortal && userProfile?.role !== 'resident';
+  const neighborChatDisabled = Boolean(building.disableCommunityChat);
+  const CHANNELS =
+    neighborChatDisabled && !isSyndicUser
+      ? ALL_CHANNELS.filter((c) => c.id === 'syndic')
+      : ALL_CHANNELS;
+
+  useEffect(() => {
+    if (!CHANNELS.some((c) => c.id === activeChannelId) && CHANNELS[0]) {
+      setActiveChannelId(CHANNELS[0].id);
+    }
+  }, [neighborChatDisabled, isSyndicUser, activeChannelId]);
+
   const effectiveSenderId = isSyndicUser
     ? userProfile?.uid || 'syndic-user'
     : currentResidentId || userProfile?.uid || '';
@@ -156,6 +158,23 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   });
 
   const { showToast } = useToast();
+  const toggleNeighborChatMutation = useMutation({
+    mutationFn: (nextDisabled: boolean) =>
+      updateBuilding(building.id, { disableCommunityChat: nextDisabled }),
+    onSuccess: (_, nextDisabled) => {
+      queryClient.invalidateQueries({ queryKey: ['syndics'] });
+      showToast(
+        nextDisabled
+          ? tr(
+              'Salons entre voisins désactivés (seul le canal Bureau du Syndic reste ouvert).',
+              'تم تعطيل قنوات الجيران (تبقى فقط قناة مكتب السنديك مفتوحة).'
+            )
+          : tr('Salons de discussion entre voisins réactivés.', 'تمت إعادة تفعيل قنوات الجيران.'),
+        'info'
+      );
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (messageId: string) => deleteChatMessage(messageId),
     onSuccess: () => {
@@ -214,13 +233,31 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
           </p>
         </div>
 
-        {/* User Presence Badge */}
-        <div className="flex items-center gap-2 text-xs bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm self-start sm:self-auto">
-          <div className={`w-2.5 h-2.5 rounded-full ${isSyndicUser ? 'bg-indigo-600' : 'bg-teal-600'}`}></div>
-          <span className="text-slate-500">{tr('Connecté en tant que :', 'متصل بصفة :')}</span>
-          <span className="font-semibold text-slate-900">
-            {effectiveSenderName} ({effectiveApartment})
-          </span>
+        {/* User Presence Badge + Syndic Neighbor Chat Toggle */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {isSyndicUser && (
+            <button
+              type="button"
+              disabled={toggleNeighborChatMutation.isPending}
+              onClick={() => toggleNeighborChatMutation.mutate(!neighborChatDisabled)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                neighborChatDisabled
+                  ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                  : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              {neighborChatDisabled
+                ? tr('Salons voisins désactivés · Réactiver', 'قنوات الجيران معطلة · تفعيل')
+                : tr('Salons voisins actifs · Désactiver', 'قنوات الجيران مفعلة · تعطيل')}
+            </button>
+          )}
+          <div className="flex items-center gap-2 text-xs bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm">
+            <div className={`w-2.5 h-2.5 rounded-full ${isSyndicUser ? 'bg-indigo-600' : 'bg-teal-600'}`}></div>
+            <span className="text-slate-500">{tr('Connecté en tant que :', 'متصل بصفة :')}</span>
+            <span className="font-semibold text-slate-900">
+              {effectiveSenderName} ({effectiveApartment})
+            </span>
+          </div>
         </div>
       </div>
 

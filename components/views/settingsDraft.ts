@@ -1,6 +1,19 @@
 import type { Syndic } from '../../types';
 
-export const SETTINGS_FIELDS = ['name', 'logoUrl', 'ice', 'taxId', 'rc', 'patente'] as const;
+export const SETTINGS_FIELDS = [
+  'name',
+  'logoUrl',
+  'phone',
+  'email',
+  'address',
+  'city',
+  'bankName',
+  'rib',
+  'ice',
+  'taxId',
+  'rc',
+  'patente',
+] as const;
 export type SettingsField = typeof SETTINGS_FIELDS[number];
 export type SettingsValues = Record<SettingsField, string>;
 export const settingsValues = (cabinet: Partial<Syndic>): SettingsValues =>

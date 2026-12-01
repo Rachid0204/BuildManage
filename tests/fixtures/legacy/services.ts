@@ -35,16 +35,6 @@ import type {
   CredentialAuditEntry,
 } from '../../../types';
 import {
-  mockSyndics,
-  mockCharges,
-  mockPaymentProofs,
-  mockQuittances,
-  mockAssembleesGenerales,
-  mockPrestataires,
-  mockChatMessages,
-  mockMarketplaceItems,
-} from '../../../data/mockData';
-import {
   ResidentSchema,
   ApartmentSchema,
   BuildingSchema,
@@ -57,6 +47,15 @@ import {
   generateSecureRandomDigits,
 } from '../../../utils/security';
 import { getBuildingCapacity } from '../../../shared/domain/subscription';
+
+const mockSyndics: Syndic[] = [];
+const mockCharges: Charge[] = [];
+const mockPaymentProofs: PaymentProof[] = [];
+const mockQuittances: Quittance[] = [];
+const mockAssembleesGenerales: AssembleeGenerale[] = [];
+const mockPrestataires: Prestataire[] = [];
+const mockChatMessages: ChatMessage[] = [];
+const mockMarketplaceItems: MarketplaceItem[] = [];
 
 // Canonical persistence mode: local cache + authenticated shared server + Cloud Firestore mirror
 const isLocalEngineEnabled = true;

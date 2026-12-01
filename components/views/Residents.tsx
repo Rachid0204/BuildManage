@@ -11,7 +11,12 @@ import {
   exportResidentsCSV,
   exportResidentCredentialsPDF,
 } from '../../services/pdfOnDemand';
-import { recordResidentCredentialShare, updateApartment, assignApartmentOwner } from '../../firebase/services';
+import {
+  recordResidentCredentialShare,
+  updateApartment,
+  assignApartmentOwner,
+  setResidentRole,
+} from '../../firebase/services';
 import { useToast } from '../common/Toast';
 
 function formatAuditTimestamp(iso?: string, lang?: string): string {
@@ -96,6 +101,48 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
     setErrors({});
   }, [existingResident?.id, isOpen]);
 
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [isSwitchingRole, setIsSwitchingRole] = useState(false);
+
+  const hasAnyLinkedLot = useMemo(() => {
+    if (!existingResident) return false;
+    return apartments.some(
+      (a) =>
+        !a.archivedAt &&
+        (a.ownerId === existingResident.id || a.tenantId === existingResident.id),
+    );
+  }, [existingResident, apartments]);
+
+  const handleExplicitRoleSwitch = async (nextIsOwner: boolean) => {
+    if (!existingResident || hasAnyLinkedLot || isSwitchingRole || nextIsOwner === isOwner) return;
+    setIsSwitchingRole(true);
+    try {
+      await setResidentRole({
+        buildingId: existingResident.buildingId,
+        residentId: existingResident.id,
+        isOwner: nextIsOwner,
+      });
+      setIsOwner(nextIsOwner);
+      queryClient.invalidateQueries({ queryKey: ['syndics'] });
+      showToast(
+        nextIsOwner
+          ? tr('Statut basculé en Copropriétaire.', 'تم تحويل الصفة إلى مالك مشترك.')
+          : tr('Statut basculé en Locataire.', 'تم تحويل الصفة إلى مكتري.'),
+        'success',
+      );
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : tr('Impossible de modifier le statut.', 'تعذر تغيير الصفة.'),
+        'error',
+      );
+    } finally {
+      setIsSwitchingRole(false);
+    }
+  };
+
   const validate = () => {
     const newErrors: Record<string, string> = {};
     if (!name.trim() || name.trim().length < 2) {
@@ -104,9 +151,16 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
         'الاسم الكامل مطلوب (حرفان على الأقل)'
       );
     }
-    if (!/^\S+@\S+\.\S+$/.test(effectiveEmail.trim())) {
+    const trimmedEmail = effectiveEmail.trim();
+    const requiresEmail = existingResident ? Boolean(existingResident.hasAccount) : Boolean(generateCredentials);
+    if (requiresEmail && !trimmedEmail) {
       newErrors.email = tr(
-        'Une adresse email valide est obligatoire',
+        'Une adresse email valide est requise pour générer un accès portail (ou décochez la création d’identifiants).',
+        'البريد الإلكتروني مطلوب لتوليد حساب ولوج (أو ألغِ تفعيل خيار توليد البيانات).'
+      );
+    } else if (trimmedEmail && !/^\S+@\S+\.\S+$/.test(trimmedEmail)) {
+      newErrors.email = tr(
+        'Veuillez saisir une adresse email valide',
         'يرجى إدخال بريد إلكتروني صحيح'
       );
     }
@@ -123,9 +177,10 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
 
   const handleSave = async () => {
     if (!validate()) return;
+    const trimmedEmail = effectiveEmail.trim();
     const residentData = {
       name: name.trim(),
-      email: effectiveEmail.trim(),
+      email: trimmedEmail,
       phone: phone.trim(),
       cin: cin.trim() || undefined,
       isOwner,
@@ -135,13 +190,14 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
       const { apartmentId: _omittedApartmentId, ...existingWithoutApartmentId } = existingResident;
       await onSave({
         ...existingWithoutApartmentId,
+        isOwner,
         name: residentData.name,
         email: residentData.email,
         phone: residentData.phone,
         cin: residentData.cin,
       });
     } else {
-      await onSave(residentData, generateCredentials);
+      await onSave(residentData, Boolean(generateCredentials && trimmedEmail));
     }
     onClose();
   };
@@ -216,12 +272,17 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
               htmlFor="res-email"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              {t('residents.modal.email')}
+              {t('residents.modal.email')}{' '}
+              {!existingResident && !generateCredentials && (
+                <span className="text-slate-400 font-normal">
+                  ({tr('Optionnel', 'اختياري')})
+                </span>
+              )}
             </label>
             <input
               type="email"
               id="res-email"
-              required
+              required={existingResident ? Boolean(existingResident.hasAccount) : Boolean(generateCredentials)}
               disabled={emailIdentityLinked}
               aria-describedby={emailIdentityLinked ? 'res-email-identity-help' : undefined}
               value={effectiveEmail}
@@ -274,7 +335,9 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label
-              className={`flex items-center p-2.5 border rounded-lg cursor-pointer transition-colors ${
+              className={`flex items-center p-2.5 border rounded-lg transition-colors ${
+                existingResident ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+              } ${
                 isOwner
                   ? 'border-teal-600 bg-teal-50/60 text-teal-900 font-semibold'
                   : 'border-slate-200 bg-white text-slate-700'
@@ -284,7 +347,7 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
                 type="radio"
                 value="owner"
                 checked={isOwner}
-                disabled={!!existingResident}
+                disabled={Boolean(existingResident)}
                 onChange={() => setIsOwner(true)}
                 className="h-4 w-4 text-teal-600 border-slate-300 focus:ring-teal-500"
               />
@@ -293,7 +356,9 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
               </span>
             </label>
             <label
-              className={`flex items-center p-2.5 border rounded-lg cursor-pointer transition-colors ${
+              className={`flex items-center p-2.5 border rounded-lg transition-colors ${
+                existingResident ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+              } ${
                 !isOwner
                   ? 'border-sky-600 bg-sky-50/60 text-sky-900 font-semibold'
                   : 'border-slate-200 bg-white text-slate-700'
@@ -303,7 +368,7 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
                 type="radio"
                 value="tenant"
                 checked={!isOwner}
-                disabled={!!existingResident}
+                disabled={Boolean(existingResident)}
                 onChange={() => setIsOwner(false)}
                 className="h-4 w-4 text-sky-600 border-slate-300 focus:ring-sky-500"
               />
@@ -312,6 +377,34 @@ const ResidentModal: React.FC<ResidentModalProps> = ({
               </span>
             </label>
           </div>
+          {existingResident && !hasAnyLinkedLot && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+              <span className="text-slate-600">
+                {tr(
+                  'Aucun lot lié : vous pouvez corriger le statut si nécessaire.',
+                  'لا توجد شقة مرتبطة: يمكنكم تصحيح الصفة عند الحاجة.'
+                )}
+              </span>
+              <button
+                type="button"
+                disabled={isSwitchingRole}
+                onClick={() => void handleExplicitRoleSwitch(!isOwner)}
+                className="shrink-0 font-semibold text-teal-700 hover:text-teal-900 underline disabled:opacity-50"
+              >
+                {isOwner
+                  ? tr('Basculer en Locataire', 'تحويل إلى مكتري')
+                  : tr('Basculer en Copropriétaire', 'تحويل إلى مالك مشترك')}
+              </button>
+            </div>
+          )}
+          {existingResident && hasAnyLinkedLot && (
+            <p className="text-[11px] text-slate-500 mt-1">
+              {tr(
+                'Pour changer le rôle, retirez d’abord le lot associé depuis « Lots & Appartements ».',
+                'لتغيير الدور، يرجى أولاً إلغاء ربط الوحدة من قسم « الشقق والوحدات ».'
+              )}
+            </p>
+          )}
         </div>
 
         {/* Apartment Assignment */}
@@ -1267,9 +1360,6 @@ const Residents: React.FC<{
                 <th className="px-5 py-3 text-start text-xs font-semibold text-slate-500 uppercase">
                   {tr('Accès Portail', 'ولوج البوابة')}
                 </th>
-                <th className="px-5 py-3 text-start text-xs font-semibold text-slate-500 uppercase">
-                  {tr('Audit Identifiants (Généré / Partagé)', 'سجل التدقيق (التوليد / المشاركة)')}
-                </th>
                 <th className="px-5 py-3 text-end text-xs font-semibold text-slate-500 uppercase">
                   {tr('Actions', 'إجراءات')}
                 </th>
@@ -1305,9 +1395,7 @@ const Residents: React.FC<{
                           onClick={() => openAssignLotModal(resident)}
                           className="text-xs text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-md font-medium whitespace-nowrap"
                         >
-                          {assignedApts.length > 0
-                            ? tr('+ Assigner un lot', '+ تعيين شقة')
-                            : tr('+ Assigner un lot', '+ تعيين شقة')}
+                          {tr('+ Assigner un lot', '+ تعيين شقة')}
                         </button>
                       </div>
                     </td>
@@ -1325,64 +1413,52 @@ const Residents: React.FC<{
                       </span>
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-xs text-slate-600">
-                      <div>{resident.email}</div>
+                      {resident.email ? (
+                        <div>{resident.email}</div>
+                      ) : (
+                        <div className="text-slate-400 italic">
+                          {tr('GSM uniquement', 'هاتف فقط')}
+                        </div>
+                      )}
                       <div className="font-mono text-slate-500 mt-0.5">
                         {resident.phone}
                       </div>
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateOrShowCredentials(resident)}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                          resident.hasAccount
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                            : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                        }`}
-                      >
-                        {resident.hasAccount
-                          ? tr('🔑 Voir Identifiants', '🔑 عرض بيانات الولوج')
-                          : tr('⚡ Générer Accès', '⚡ توليد حساب ولوج')}
-                      </button>
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-xs">
-                      {resident.hasAccount ? (
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-slate-700">
-                            <span className="text-[11px] font-semibold text-slate-400">
-                              {tr('Généré :', 'التوليد :')}
-                            </span>
-                            <span className="font-mono text-[11px] font-semibold">
-                              {formatAuditTimestamp(resident.credentialsCreatedAt, language)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-semibold text-slate-400">
-                              {tr('Partagé :', 'المشاركة :')}
-                            </span>
-                            {resident.credentialsSharedAt ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
-                                <span>
-                                  {formatAuditTimestamp(resident.credentialsSharedAt, language)}
-                                </span>
-                                <span className="font-sans text-[10px] font-bold">
-                                  ({resident.credentialsLastSharedMethod === 'pdf'
-                                    ? 'PDF'
-                                    : tr('Copié', 'نسخ')})
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
-                                {tr('Non partagé', 'لم تتم مشاركته')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 italic text-xs">
-                          {tr('Aucun identifiant généré', 'لم يتم توليد حساب')}
-                        </span>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        {resident.email || resident.hasAccount ? (
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateOrShowCredentials(resident)}
+                            className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                              resident.hasAccount
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                            }`}
+                          >
+                            {resident.hasAccount
+                              ? tr('🔑 Voir Identifiants', '🔑 عرض بيانات الولوج')
+                              : tr('⚡ Générer Accès', '⚡ توليد حساب ولوج')}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400 italic">
+                            {tr('Sans accès portail', 'بدون حساب بوابة')}
+                          </span>
+                        )}
+                        {resident.hasAccount && (
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                              resident.credentialsSharedAt
+                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {resident.credentialsSharedAt
+                              ? tr('✓ Partagé', '✓ تمت المشاركة')
+                              : tr('À partager', 'بانتظار المشاركة')}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-end text-sm font-medium">
                       <div className="inline-flex items-center gap-2">

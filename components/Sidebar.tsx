@@ -15,14 +15,11 @@ import {
   FinancialsIcon,
   BuildingsIcon,
   WrenchIcon,
-  ChartBarIcon,
   SettingsIcon,
   AGIcon,
   PrestatairesIcon,
   ChatIcon,
-  MarketplaceIcon,
 } from './icons/IconComponents';
-import { HelpCircle } from 'lucide-react';
 import BrandLogo from './common/BrandLogo';
 
 type View =
@@ -37,8 +34,6 @@ type View =
   | 'ag'
   | 'prestataires'
   | 'chat'
-  | 'marketplace'
-  | 'analytics'
   | 'settings'
   | 'help';
 
@@ -66,7 +61,7 @@ const NavLink: React.FC<{
         if (!disabled) onClick();
       }}
       disabled={disabled}
-      className={`w-full flex items-center px-4 py-3 min-h-[44px] text-sm font-medium transition-colors duration-150 rounded-lg text-start ${
+      className={`w-full flex items-center px-3.5 py-2.5 lg:py-2 min-h-[44px] lg:min-h-[38px] text-sm font-medium transition-colors duration-150 rounded-lg text-start ${
         isActive
           ? 'text-white bg-primary-700 shadow-xs'
           : 'text-primary-100 hover:bg-primary-800'
@@ -213,96 +208,106 @@ const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t, tr } = useI18n();
 
-  const navItems = [
+  const navGroups: Array<{
+    title: string;
+    items: Array<{
+      id: View;
+      label: string;
+      icon: React.ReactNode;
+      requiresBuilding: boolean;
+    }>;
+  }> = [
     {
-      id: 'buildings',
-      label: t('sidebar.buildings'),
-      icon: <BuildingsIcon />,
-      requiresBuilding: false,
+      title: tr('Pilotage', 'القيادة'),
+      items: [
+        {
+          id: 'dashboard',
+          label: t('sidebar.dashboard'),
+          icon: <DashboardIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'buildings',
+          label: t('sidebar.buildings'),
+          icon: <BuildingsIcon />,
+          requiresBuilding: false,
+        },
+      ],
     },
     {
-      id: 'dashboard',
-      label: t('sidebar.dashboard'),
-      icon: <DashboardIcon />,
-      requiresBuilding: true,
+      title: tr('Finances & Quotidien', 'المالية واليومي'),
+      items: [
+        {
+          id: 'financials',
+          label: t('sidebar.financials'),
+          icon: <FinancialsIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'maintenance',
+          label: t('sidebar.maintenance'),
+          icon: <WrenchIcon />,
+          requiresBuilding: true,
+        },
+      ],
     },
     {
-      id: 'residents',
-      label: t('sidebar.residents'),
-      icon: <ResidentsIcon />,
-      requiresBuilding: true,
+      title: tr('Copropriété', 'الملكية المشتركة'),
+      items: [
+        {
+          id: 'apartments',
+          label: t('sidebar.apartments'),
+          icon: <ApartmentsIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'residents',
+          label: t('sidebar.residents'),
+          icon: <ResidentsIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'prestataires',
+          label: t('sidebar.prestataires'),
+          icon: <PrestatairesIcon />,
+          requiresBuilding: true,
+        },
+      ],
     },
     {
-      id: 'apartments',
-      label: t('sidebar.apartments'),
-      icon: <ApartmentsIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'maintenance',
-      label: t('sidebar.maintenance'),
-      icon: <WrenchIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'financials',
-      label: t('sidebar.financials'),
-      icon: <FinancialsIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'ag',
-      label: t('sidebar.ag'),
-      icon: <AGIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'prestataires',
-      label: t('sidebar.prestataires'),
-      icon: <PrestatairesIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'chat',
-      label: t('sidebar.chat'),
-      icon: <ChatIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'marketplace',
-      label: t('sidebar.marketplace'),
-      icon: <MarketplaceIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'analytics',
-      label: t('sidebar.analytics'),
-      icon: <ChartBarIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'announcements',
-      label: t('sidebar.announcements'),
-      icon: <AnnouncementsIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'documents',
-      label: t('sidebar.documents'),
-      icon: <DocumentsIcon />,
-      requiresBuilding: true,
-    },
-    {
-      id: 'settings',
-      label: t('sidebar.settings'),
-      icon: <SettingsIcon />,
-      requiresBuilding: false,
-    },
-    {
-      id: 'help',
-      label: tr('Guide & Aide', 'الدليل والمساعدة'),
-      icon: <HelpCircle className="w-5 h-5" />,
-      requiresBuilding: false,
+      title: tr('Gouvernance & Vie d’immeuble', 'الحكامة والتواصل'),
+      items: [
+        {
+          id: 'ag',
+          label: t('sidebar.ag'),
+          icon: <AGIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'announcements',
+          label: t('sidebar.announcements'),
+          icon: <AnnouncementsIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'chat',
+          label: t('sidebar.chat'),
+          icon: <ChatIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'documents',
+          label: t('sidebar.documents'),
+          icon: <DocumentsIcon />,
+          requiresBuilding: true,
+        },
+        {
+          id: 'settings',
+          label: t('sidebar.settings'),
+          icon: <SettingsIcon />,
+          requiresBuilding: false,
+        },
+      ],
     },
   ];
 
@@ -363,16 +368,23 @@ const Sidebar: React.FC<SidebarProps> = ({
         </select>
       </div>
 
-      <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto overscroll-contain">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.id}
-            icon={item.icon}
-            label={item.label}
-            isActive={activeView === item.id}
-            onClick={() => handleSelectView(item.id as View)}
-            disabled={item.requiresBuilding && !selectedBuilding}
-          />
+      <nav className="flex-1 px-3 py-1 space-y-3 overflow-y-auto overscroll-contain">
+        {navGroups.map((group) => (
+          <div key={group.title} className="space-y-0.5">
+            <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              {group.title}
+            </p>
+            {group.items.map((item) => (
+              <NavLink
+                key={item.id}
+                icon={item.icon}
+                label={item.label}
+                isActive={activeView === item.id}
+                onClick={() => handleSelectView(item.id)}
+                disabled={item.requiresBuilding && !selectedBuilding}
+              />
+            ))}
+          </div>
         ))}
       </nav>
 

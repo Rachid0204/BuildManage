@@ -4,7 +4,10 @@ import { DEFAULT_LEGAL_FRAMEWORK } from '../shared/legalFramework';
 export const ResidentSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.string().email("Invalid email address"),
+  email: z
+    .union([z.literal(''), z.string().trim().email("Invalid email address")])
+    .optional()
+    .default(''),
   phone: z.string().min(6, "Phone number must be at least 6 digits"),
   isOwner: z.boolean(),
   syndicId: z.string(),
@@ -53,7 +56,7 @@ export const BuildingSchema = z.object({
   ice: z.string().max(50).optional(),
   rc: z.string().max(50).optional(),
   monthlySyndicFees: z.number().nonnegative(),
-  totalTantiemes: z.number().positive().optional().default(1000),
+  totalTantiemes: z.number().int().positive().max(1_000_000).optional().default(1000),
   reserveFundRate: z
     .number()
     .finite()
@@ -65,23 +68,28 @@ export const BuildingSchema = z.object({
   bankRib: z.string().optional(),
   managerName: z.string().optional(),
   managerPhone: z.string().optional(),
+  disableCommunityChat: z.boolean().optional(),
   syndicId: z.string(),
 });
+
+const DATA_IMAGE_LOGO_RE = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export const SyndicSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(2, "Company name is required"),
   logoUrl: z
     .string()
+    .max(250_000, "Logo image is too large")
     .refine((val) => {
       if (!val) return true;
+      if (DATA_IMAGE_LOGO_RE.test(val)) return true;
       try {
         const parsed = new URL(val);
         return parsed.protocol === 'https:' || parsed.protocol === 'http:';
       } catch {
         return false;
       }
-    }, "Logo URL must be a valid HTTP(S) URL")
+    }, "Logo URL must be a valid HTTP(S) URL or image upload")
     .optional(),
   syndicType: z.enum(['professionnel', 'benevole']).optional(),
   phone: z.string().optional(),

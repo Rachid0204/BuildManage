@@ -184,8 +184,12 @@ const PrestatairePortal: React.FC = () => {
             </p>
           </Card>
           <Card>
-            <p className="text-xs font-semibold uppercase text-slate-400">{t('providerPortal.avgSla')}</p>
-            <p className="text-3xl font-extrabold text-indigo-600 mt-1">4h 15m</p>
+            <p className="text-xs font-semibold uppercase text-slate-400">
+              {tr('En attente de validation syndic', 'في انتظار مصادقة السنديك')}
+            </p>
+            <p className="text-3xl font-extrabold text-indigo-600 mt-1">
+              {requests.filter((r) => Boolean(r.completionPending)).length}
+            </p>
           </Card>
         </div>
 

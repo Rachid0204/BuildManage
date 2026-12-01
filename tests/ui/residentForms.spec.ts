@@ -352,19 +352,15 @@ test("typing preserves focus and caret in payment and marketplace forms; dialog 
   await expect(trigger).toBeFocused();
 
   await page
-    .getByRole("button", { name: /Souk Voisins/ })
-    .first()
-    .click();
-  await page
-    .getByRole("button", { name: /Publier une annonce/ })
+    .getByRole("button", { name: /^Signaler$/ })
     .first()
     .click();
   const listing = page.getByRole("dialog");
-  const title = listing.getByPlaceholder("Ex: Table basse salon marocain...");
+  const title = listing.getByLabel(/Titre court de l.incident/);
   await title.pressSequentially("Table focus regression", { delay: 35 });
   await expect(title).toHaveValue("Table focus regression");
   await expect(title).toBeFocused();
-  const description = listing.locator("textarea");
+  const description = listing.getByLabel("Description détaillée");
   await description.pressSequentially("A clean table for neighbours.", {
     delay: 35,
   });
@@ -376,16 +372,16 @@ test("typing preserves focus and caret in payment and marketplace forms; dialog 
       json: { error: "Synthetic publication failure" },
     }),
   );
-  await listing.getByRole("button", { name: "Publier mon annonce" }).click();
+  await listing.getByRole("button", { name: "Envoyer au syndic" }).click();
   await expect(listing.getByRole("alert")).toContainText(
     "Synthetic publication failure",
   );
   await expect(title).toHaveValue("Table focus regression");
   await page.unroute("**/api/commands");
-  await listing.getByRole("button", { name: "Publier mon annonce" }).click();
+  await listing.getByRole("button", { name: "Envoyer au syndic" }).click();
   await expect(listing).toBeHidden();
   expect(
-    (await disk()).syndik_prod_marketplace_v1.filter(
+    (await disk()).syndik_prod_maintenance_v1.filter(
       (item: any) => item.title === "Table focus regression",
     ),
   ).toHaveLength(1);
@@ -1012,10 +1008,10 @@ test('announcements, provider and assembly forms explain missing information and
   expect((await disk()).syndik_prod_ag_v1.some((a: any) => a.title === 'Form audit assembly')).toBe(true);
 });
 
-test('landing page showcases community chat, Le Souk marketplace, and plans without AI references', async ({ page }) => {
+test('landing page showcases community chat, official archives, and plans without AI references', async ({ page }) => {
   await page.goto(`${base}/`);
   await expect(page.getByText(/Messagerie Interne/i).first()).toBeVisible();
-  await expect(page.getByText(/Le Souk de la Résidence/i).first()).toBeVisible();
+  await expect(page.getByText(/Archives & Documents Officiels/i).first()).toBeVisible();
   await expect(page.getByText(/190/).first()).toBeVisible();
   await expect(page.getByText(/390/).first()).toBeVisible();
   await expect(page.getByText(/790/).first()).toBeVisible();
@@ -1072,14 +1068,13 @@ test('password recovery errors stay inside the dialog and short reset passwords 
 
 test('reload after a lost publication response recovers its receipt without another upload or command', async ({ page }) => {
   await login(page);
-  await page.getByRole('button', { name: /Souk Voisins/ }).first().click();
-  await page.getByRole('button', { name: /Publier une annonce/ }).first().click();
+  await page.getByRole('button', { name: /^Signaler$/ }).first().click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByPlaceholder('Ex: Table basse salon marocain...').fill('Uncertain publication response');
-  await dialog.locator('textarea').fill('Retry this publication without creating a second advertisement.');
+  await dialog.getByLabel(/Titre court de l.incident/).fill('Uncertain publication response');
+  await dialog.getByLabel('Description détaillée').fill('Retry this publication without creating a second incident.');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6b6sAAAAASUVORK5CYII=', 'base64');
   await dialog.locator('input[type=file]').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
-  await expect(dialog.getByText(/Photos de l’objet \(1\/5\)|Photos de l'objet \(1\/5\)/)).toBeVisible();
+  await expect(dialog.locator('img[alt=""]')).toHaveCount(1);
   const ids: string[] = [];
   let uploads = 0, statusChecks = 0;
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/operations/status') statusChecks++; });
@@ -1092,21 +1087,20 @@ test('reload after a lost publication response recovers its receipt without anot
       await route.fulfill({ status: 503, json: { error: 'Synthetic lost response after commit' } });
     } else await route.continue();
   });
-  await dialog.getByRole('button', { name: 'Publier mon annonce' }).click();
+  await dialog.getByRole('button', { name: 'Envoyer au syndic' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Synthetic lost response');
   await page.reload();
-  await page.getByRole('button', { name: /Souk Voisins/ }).first().click();
-  await page.getByRole('button', { name: /Publier une annonce/ }).first().click();
-  await dialog.getByPlaceholder('Ex: Table basse salon marocain...').fill('Uncertain publication response');
-  await dialog.locator('textarea').fill('Retry this publication without creating a second advertisement.');
+  await page.getByRole('button', { name: /^Signaler$/ }).first().click();
+  await dialog.getByLabel(/Titre court de l.incident/).fill('Uncertain publication response');
+  await dialog.getByLabel('Description détaillée').fill('Retry this publication without creating a second incident.');
   await dialog.locator('input[type=file]').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
-  await expect(dialog.getByText(/Photos de l’objet \(1\/5\)|Photos de l'objet \(1\/5\)/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Publier mon annonce' }).click();
+  await expect(dialog.locator('img[alt=""]')).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Envoyer au syndic' }).click();
   await expect(dialog).toBeHidden();
   expect(ids).toHaveLength(1); // Recovery reads the receipt instead of posting the command again.
   expect(uploads).toBe(1);
   expect(statusChecks).toBe(1);
-  expect((await disk()).syndik_prod_marketplace_v1.filter((item: any) => item.title === 'Uncertain publication response')).toHaveLength(1);
+  expect((await disk()).syndik_prod_maintenance_v1.filter((item: any) => item.title === 'Uncertain publication response')).toHaveLength(1);
 });
 
 test('document upload rejects unsupported files and previews the actual private PDF', async ({ page }) => {
@@ -1657,7 +1651,7 @@ test('every syndic module renders through an authenticated navigation without br
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await login(page, 0);
-  for (const route of ['/', '/buildings', '/apartments', '/residents', '/financials', '/announcements', '/documents', '/maintenance', '/ag', '/prestataires', '/chat', '/marketplace', '/analytics', '/settings']) {
+  for (const route of ['/', '/buildings', '/apartments', '/residents', '/financials', '/announcements', '/documents', '/maintenance', '/ag', '/prestataires', '/chat', '/settings']) {
     await page.goto(base + route);
     await expect(page.getByRole('button', { name: 'Déconnexion' }).first(), route).toBeVisible();
     await expect(page.locator('main'), route).toBeVisible();
@@ -1675,8 +1669,8 @@ test('owner and tenant can visit every resident module and cannot enter admin or
     await login(page, profile);
     const isOwnerProfile = profile === 1;
     const modules = isOwnerProfile
-      ? ['Mon Logement & Finances', 'AG & Vote Digital', 'Incidents & Suivi', 'Chat Résidence', 'Prestataires & Artisans', 'Souk Voisins']
-      : ['Mon Logement & Finances', 'Incidents & Suivi', 'Chat Résidence', 'Prestataires & Artisans', 'Souk Voisins'];
+      ? ['Mon Logement & Finances', 'AG & Vote Digital', 'Incidents & Suivi', 'Chat Résidence', 'Prestataires & Artisans']
+      : ['Mon Logement & Finances', 'Incidents & Suivi', 'Chat Résidence', 'Prestataires & Artisans'];
     if (!isOwnerProfile) {
       await expect(page.getByRole('button', { name: /AG & Vote Digital/ })).toHaveCount(0);
     }

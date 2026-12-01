@@ -12,8 +12,8 @@ import {
 
 const ROOT = resolve(import.meta.dirname, '..');
 
-test('all 30 bilingual FR/AR guides have unique IDs and complete step content', () => {
-  assert.equal(ALL_USER_GUIDES.length, 30, 'Expected 30 total user guides across 4 roles');
+test('all 28 bilingual FR/AR guides have unique IDs and complete step content', () => {
+  assert.equal(ALL_USER_GUIDES.length, 28, 'Expected 28 total user guides across 4 roles');
   const seenIds = new Set<string>();
   for (const guide of ALL_USER_GUIDES) {
     assert.ok(!seenIds.has(guide.id), `Duplicate guide id: ${guide.id}`);
@@ -31,8 +31,8 @@ test('all 30 bilingual FR/AR guides have unique IDs and complete step content', 
       assert.ok(step.bodyAr.trim().length > 0, `Empty step ${idx} bodyAr on ${guide.id}`);
     }
   }
-  assert.equal(getGuidesByRole('syndic').length, 15);
-  assert.equal(getGuidesByRole('resident').length, 7);
+  assert.equal(getGuidesByRole('syndic').length, 14);
+  assert.equal(getGuidesByRole('resident').length, 6);
   assert.equal(getGuidesByRole('provider').length, 3);
   assert.equal(getGuidesByRole('admin').length, 5);
 });
@@ -77,8 +77,6 @@ test('every Syndic route, Resident tab, Provider screen, and Admin tab resolves 
     'documents',
     'announcements',
     'chat',
-    'marketplace',
-    'analytics',
     'settings',
   ];
   for (const route of syndicRoutes) {
@@ -86,7 +84,7 @@ test('every Syndic route, Resident tab, Provider screen, and Admin tab resolves 
     assert.ok(matched.length > 0, `No contextual guide for syndic/${route}`);
   }
 
-  for (const tab of ['overview', 'voting', 'maintenance', 'providers', 'chat', 'marketplace']) {
+  for (const tab of ['overview', 'voting', 'maintenance', 'providers', 'chat']) {
     const matched = resolveContextualGuides('resident', tab);
     assert.ok(matched.length > 0, `No contextual guide for resident/${tab}`);
   }

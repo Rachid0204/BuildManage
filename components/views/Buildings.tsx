@@ -62,11 +62,13 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
     'numeric' | 'alphabetic' | 'floor_numeric'
   >('floor_numeric');
   const [monthlyFees, setMonthlyFees] = useState('250');
+  const [totalTantiemes, setTotalTantiemes] = useState('1000');
   const [reserveFundRate, setReserveFundRate] = useState(() => String(legal.rules.defaultReserveFundPercent));
   const [bankName, setBankName] = useState('');
   const [bankRib, setBankRib] = useState('');
   const [managerName, setManagerName] = useState('');
   const [managerPhone, setManagerPhone] = useState('');
+  const [disableCommunityChat, setDisableCommunityChat] = useState(false);
   const [syncApartmentFees, setSyncApartmentFees] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -76,11 +78,13 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
       setAddress(existingBuilding.address || '');
       setCity(existingBuilding.city || '');
       setMonthlyFees(String(existingBuilding.monthlySyndicFees ?? 250));
+      setTotalTantiemes(String(existingBuilding.totalTantiemes || 1000));
       setReserveFundRate(String(getBuildingReserveRate(existingBuilding)));
       setBankName(existingBuilding.bankName || '');
       setBankRib(existingBuilding.bankRib || '');
       setManagerName(existingBuilding.managerName || '');
       setManagerPhone(existingBuilding.managerPhone || '');
+      setDisableCommunityChat(Boolean(existingBuilding.disableCommunityChat));
       setSyncApartmentFees(false);
     } else {
       setName('');
@@ -90,11 +94,13 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
       setFloorsCount('4');
       setNumberingSystem('floor_numeric');
       setMonthlyFees('250');
+      setTotalTantiemes('1000');
       setReserveFundRate(String(legal.rules.defaultReserveFundPercent));
       setBankName('');
       setBankRib('');
       setManagerName('');
       setManagerPhone('');
+      setDisableCommunityChat(false);
       setSyncApartmentFees(false);
     }
     setErrors({});
@@ -133,6 +139,14 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
       );
     }
 
+    const parsedTantiemes = Number(totalTantiemes);
+    if (!totalTantiemes.trim() || !Number.isInteger(parsedTantiemes) || parsedTantiemes < 1 || parsedTantiemes > 1_000_000) {
+      newErrors.totalTantiemes = tr(
+        'La base des tantièmes doit être un entier positif (ex: 1 000 ou 10 000).',
+        'يجب أن يكون مجموع الحصص عدداً صحيحاً موجباً (مثل 1000 أو 10000).'
+      );
+    }
+
     if (!Number.isFinite(Number(reserveFundRate)) || !reserveFundRate.trim() || Number(reserveFundRate) < 0 || Number(reserveFundRate) > 100)
       newErrors.reserveFundRate = tr('Le fonds de réserve doit être compris entre 0 et 100 %.', 'نسبة الاحتياطي يجب أن تكون بين 0 و100٪.');
     if (!existingBuilding && (!Number.isInteger(Number(floorsCount)) || Number(floorsCount) < 1))
@@ -148,6 +162,7 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
     if (!validate()) return;
 
     const cleanRib = bankRib.replace(/\s/g, '').trim();
+    const parsedTantiemes = parseInt(totalTantiemes, 10) || 1000;
     if (existingBuilding && onSaveUpdate) {
       // Send empty strings for cleared optional fields so the server removes them instead of ignoring omitted keys.
       await onSaveUpdate(existingBuilding.id, {
@@ -155,11 +170,13 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
         address: address.trim(),
         city: city.trim(),
         monthlySyndicFees: parseFloat(monthlyFees),
+        totalTantiemes: parsedTantiemes,
         reserveFundRate: Number(reserveFundRate),
         bankName: bankName.trim(),
         bankRib: cleanRib,
         managerName: managerName.trim(),
         managerPhone: managerPhone.trim(),
+        disableCommunityChat,
         syncApartmentFees,
       });
     } else {
@@ -168,11 +185,13 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
         address: address.trim(),
         city: city.trim(),
         monthlySyndicFees: parseFloat(monthlyFees),
+        totalTantiemes: parsedTantiemes,
         reserveFundRate: Number(reserveFundRate),
         bankName: bankName.trim() || undefined,
         bankRib: cleanRib || undefined,
         managerName: managerName.trim() || undefined,
         managerPhone: managerPhone.trim() || undefined,
+        ...(disableCommunityChat ? { disableCommunityChat: true } : {}),
       };
       await onSaveCreate(
         payload,
@@ -495,6 +514,68 @@ const BuildingModal: React.FC<BuildingModalProps> = ({
           </div>
         </div>
 
+        <div className="p-3 bg-indigo-50/60 border border-indigo-200/80 rounded-lg space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="bld-total-tantiemes"
+              className="block text-xs font-semibold text-slate-800"
+            >
+              {tr('Base totale des tantièmes (Règlement de copropriété)', 'مجموع الحصص العقارية (نظام الملكية المشتركة)')}
+            </label>
+            <div className="flex items-center gap-1.5">
+              {['1000', '10000'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setTotalTantiemes(preset)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border transition-colors ${
+                    totalTantiemes === preset
+                      ? 'bg-indigo-700 text-white border-indigo-700'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {preset === '1000' ? '1 000' : '10 000'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <input
+            type="number"
+            id="bld-total-tantiemes"
+            min="1"
+            max="1000000"
+            step="1"
+            value={totalTantiemes}
+            onChange={(e) => setTotalTantiemes(e.target.value)}
+            className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-mono bg-white"
+          />
+          <p className="text-[11px] text-slate-500">
+            {tr(
+              '1 000 millièmes, 10 000 dix-millièmes (ANCFCC) ou total personnalisé inscrit au règlement.',
+              '1000 جزء، 10000 جزء (المحافظة العقارية) أو مجموع مخصص حسب نظام الملكية.'
+            )}
+          </p>
+          {renderError('totalTantiemes')}
+        </div>
+
+        <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={disableCommunityChat}
+            onChange={(e) => setDisableCommunityChat(e.target.checked)}
+            className="mt-0.5 h-4 w-4 text-teal-600 border-slate-300 rounded focus:ring-teal-500"
+          />
+          <span className="text-xs text-slate-700">
+            <strong className="block text-slate-900">
+              {tr('Désactiver les salons de discussion entre voisins', 'تعطيل قنوات الدردشة العامة بين الجيران')}
+            </strong>
+            {tr(
+              'Conserve uniquement le canal officiel « Bureau du Syndic » et les annonces.',
+              'يبقي فقط قناة التواصل الرسمية «مكتب السنديك» والإعلانات الرسمية.'
+            )}
+          </span>
+        </label>
+
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             {t('buildings.modal.manager')}
@@ -546,6 +627,65 @@ const SubscriptionStatusCard: React.FC<{ syndic: Syndic }> = ({ syndic }) => {
       : syndic.subscriptionPlan === 'professional'
         ? PLAN_CATALOG.enterprise
         : null;
+
+  const expiryMs = Date.parse(
+    /^\d{4}-\d{2}-\d{2}$/.test((syndic.subscriptionExpiry || '').trim())
+      ? `${syndic.subscriptionExpiry.trim()}T23:59:59.999Z`
+      : syndic.subscriptionExpiry || '',
+  );
+  const daysLeft = Number.isFinite(expiryMs)
+    ? Math.max(0, Math.ceil((expiryMs - Date.now()) / 86_400_000))
+    : 0;
+  const isHealthyCompact = canWrite && canAdd && daysLeft > 15;
+
+  if (isHealthyCompact) {
+    return (
+      <div className="mb-6 px-4 py-3 bg-white border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className={`px-2.5 py-0.5 text-xs font-semibold rounded-full ${badgeStyle}`}>
+            {badgeLabel}
+          </span>
+          <span className="font-semibold text-slate-800">
+            {currentPlanMeta
+              ? language === 'ar'
+                ? currentPlanMeta.nameAr
+                : currentPlanMeta.nameFr
+              : syndic.subscriptionPlan}
+          </span>
+          <span className="text-slate-400">•</span>
+          <span className="text-slate-600 font-mono text-xs">
+            {isUnlimited
+              ? t('subscription.usageUnlimited', { current: String(currentCount) })
+              : t('subscription.usage', {
+                  current: String(currentCount),
+                  max: String(maxCount),
+                })}
+          </span>
+          <span className="text-slate-400">•</span>
+          <span className="text-slate-500 text-xs">
+            {t('subscription.expiresOn', {
+              date: new Date(syndic.subscriptionExpiry).toLocaleDateString(
+                language === 'ar' ? 'ar-MA' : 'fr-MA',
+              ),
+            })}
+          </span>
+        </div>
+        {!isCancelled && (
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('syndik-open-renewal'));
+              }
+            }}
+            className="text-xs font-bold text-teal-700 hover:text-teal-900 underline"
+          >
+            {tr('Gérer mon forfait →', 'إدارة الباقة ←')}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <Card className="mb-8 border-t-4 border-primary-500">
