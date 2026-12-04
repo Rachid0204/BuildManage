@@ -1193,10 +1193,12 @@ async function startServer() {
         res.statusCode < 400 &&
         ["/api/commands", "/api/ag/vote", "/api/jobs/outbox"].includes(req.path)
       ) {
+        const logPushFailure = (error: unknown) =>
+          console.error(JSON.stringify({ event: "push_outbox_failed", path: req.path, error: error instanceof Error ? error.name : "unknown" }));
         if (req.path === "/api/jobs/outbox") {
-          await deliverPushOutbox(repository, 25).catch(() => {});
+          await deliverPushOutbox(repository, 25).catch(logPushFailure);
         } else {
-          void deliverPushOutbox(repository, 10).catch(() => {});
+          void deliverPushOutbox(repository, 10).catch(logPushFailure);
         }
       }
       if (format === "send") send(payload);

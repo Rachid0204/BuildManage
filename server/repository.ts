@@ -4,7 +4,7 @@ import firebaseConfig from "../firebase-applet-config.json" with { type: "json" 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, open, rename, rm, stat, utimes } from "node:fs/promises";
 import { watch } from "node:fs";
 import path from "node:path";
 import { getApps, initializeApp } from "firebase-admin/app";
@@ -104,6 +104,13 @@ export class FileRepository implements StateRepository {
       }
     }
     if (!acquired) throw new Error("Database busy; retry");
+    // Heartbeat: keep the lock's mtime fresh so long transactions are never
+    // mistaken for stale locks (60s threshold above) and stolen mid-write.
+    const heartbeat = setInterval(() => {
+      const now = new Date();
+      void utimes(lock, now, now).catch(() => {});
+    }, 10000);
+    heartbeat.unref?.();
     try {
       const file = path.join(this.directory, "shared-state.json");
       let state: State = {};
@@ -128,6 +135,16 @@ export class FileRepository implements StateRepository {
       } finally {
         await handle.close();
       }
+      // CAS guard: if another writer committed meanwhile, abort instead of
+      // silently overwriting their revision (lost update).
+      const onDisk = await readFile(file, "utf8").then(
+        (raw) => Number(JSON.parse(raw).__revision) || 0,
+        (error: any) => (error.code === "ENOENT" ? 0 : Promise.reject(error)),
+      );
+      if (onDisk !== revision) {
+        await rm(temporary, { force: true });
+        throw new Error("Concurrent write detected; retry");
+      }
       await rename(temporary, file);
       const dir = await open(this.directory, "r");
       try {
@@ -137,6 +154,7 @@ export class FileRepository implements StateRepository {
       }
       return result;
     } finally {
+      clearInterval(heartbeat);
       await rm(lock, { recursive: true, force: true });
     }
   }

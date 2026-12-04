@@ -19,15 +19,20 @@ export async function savePrivateFile(directory: string, id: string, key: string
     });
     else {
       await mkdir(directory, { recursive: true });
-      await writeFile(path.join(directory, id), bytes, { mode: 0o600 });
+      await writeFile(safeLocalPath(directory, id), bytes, { mode: 0o600 });
     }
   } catch (error) { throw dependencyFailure('storage', error); }
 }
 
 export async function readPrivateFile(directory: string, id: string, key: string): Promise<Buffer> {
   try {
-    return cloud() ? (await bucket().file(key).download())[0] : await readFile(path.join(directory, id));
+    return cloud() ? (await bucket().file(key).download())[0] : await readFile(safeLocalPath(directory, id));
   } catch (error) { throw dependencyFailure('storage', error); }
+}
+
+function safeLocalPath(directory: string, id: string): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid file id');
+  return path.join(directory, id);
 }
 
 export function lifecycleStorage(directory:string):import('./lifecycle').LifecycleStorage {
