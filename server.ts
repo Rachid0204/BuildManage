@@ -130,6 +130,9 @@ function issueServerSessionToken(profile: Record<string, any>): string {
     iat: Date.now(),
     exp: Date.now() + 12 * 3600 * 1000,
   };
+  if (SESSION_HMAC_SECRET.length < 32) {
+    throw new Error("Session signing secret is missing or too short.");
+  }
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString(
     "base64url",
   );
@@ -141,6 +144,8 @@ function issueServerSessionToken(profile: Record<string, any>): string {
 }
 
 function verifyServerSessionToken(token: string): AuthCallerContext | null {
+  // Fail closed: never accept tokens signed with a missing/weak key.
+  if (SESSION_HMAC_SECRET.length < 32) return null;
   if (!token.startsWith("syndik-srv1.")) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;

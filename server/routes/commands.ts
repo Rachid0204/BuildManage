@@ -183,7 +183,7 @@ export function registerStateAndVoteRoutes(
       return res
         .status(error instanceof OperationError ? error.status : 400)
         .json({
-          error: error instanceof Error ? error.message : "Vote invalide.",
+          error: error instanceof OperationError ? error.message : "Vote invalide.",
         });
     }
   });

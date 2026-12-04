@@ -460,7 +460,7 @@ export function registerCmiWebhookRoutes(
 
         if (
           callbackAmountCents !== Number(intent.amountMadCents) ||
-          (callbackCurrency && callbackCurrency !== String(intent.currencyCode))
+          callbackCurrency !== String(intent.currencyCode)
         ) {
           recordGatewayEvent(state, {
             gateway: "cmi",
