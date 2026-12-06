@@ -27,7 +27,8 @@
     "test:audit-regressions": "node --import ./tests/helpers/networkGuard.mjs --import tsx --test tests/auditRegressions.test.ts tests/wave1Polish.test.ts tests/wave2Workflows.test.ts",
     "test:finance-ui": "node --import ./tests/helpers/networkGuard.mjs --import tsx --test tests/financeTodos.test.ts tests/financeSelectorsAndCsv.test.ts tests/financeReportExport.test.ts",
     "test:legal-framework": "node --import ./tests/helpers/networkGuard.mjs --import tsx --test tests/legalFramework.test.ts",
-    "check:local": "npm run test:transport && npm run test:finance-ui && npm run test:legal-framework && npm run test:live-sync && npm run test:budget-allocation && npm run test:audit-regressions && npm run test:encryption-rotation && npm run test:financial-invariants && npm run test:backend-domain && npm run test:domain-kernel && npm run typecheck && npm run lint && npm run test:verify && npm run test:business && npm run test:cache && npm run test:security && npm run test:storage-lifecycle && npm run test:deployment-contract && npm run test:assembly-privacy && npm run test:opening-balances && npm run test:reserve-rate && npm run test:quittance-integrity && npm run test:subscription-capacity && npm run test:subscription-billing && npm run test:monthly-billing && npm run test:mobile && npm run test:capacitor && npm run test:production && npm run test:recovery && npm run build:functions && npm run build && npm run test:bundle && npm run test:deployment-contract:built && npm run test:startup",
+    "test:suites": "node --import ./tests/helpers/networkGuard.mjs --import tsx --test tests/transportBoundaries.test.ts tests/serverRouteStack.test.ts tests/financeTodos.test.ts tests/financeSelectorsAndCsv.test.ts tests/financeReportExport.test.ts tests/legalFramework.test.ts tests/liveSync.test.ts tests/budgetAllocation.test.ts tests/auditRegressions.test.ts tests/wave1Polish.test.ts tests/wave2Workflows.test.ts tests/encryptionKeyRotation.test.ts tests/financialInvariants.test.ts tests/backendDomainParity.test.ts tests/operationRecovery.test.ts tests/registrationAdmission.test.ts tests/storageLifecycle.ts tests/deploymentContract.ts tests/assemblyPrivacy.ts tests/openingBalances.ts tests/reserveRateSync.ts tests/quittanceIntegrity.ts tests/subscriptionCapacity.ts tests/subscriptionBilling.test.ts tests/monthlyBillingIsolation.ts tests/mobilePushAndCors.test.ts tests/storeCompliance.test.ts tests/capacitorConfig.test.ts",
+    "check:local": "npm run test:suites && npm run test:domain-kernel && npm run typecheck && npm run lint && npm run test:verify && npm run test:business && node --import ./tests/helpers/networkGuard.mjs --import tsx tests/cacheBoundaries.ts && node --import ./tests/helpers/networkGuard.mjs --import tsx tests/httpBoundaries.ts && npm run test:production && npm run test:recovery && npm run build:functions && npm run build && npm run test:bundle && npm run test:deployment-contract:built && npm run test:startup",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.js",
     "test:production": "node --import ./tests/helpers/networkGuard.mjs --import tsx tests/productionReadiness.ts",
     "test:recovery": "node --import ./tests/helpers/networkGuard.mjs --import tsx tests/adminRecovery.ts",
@@ -81,7 +82,6 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.4",
-    "recharts": "^2.12.3",
     "zod": "^3.22.4"
   },
   "devDependencies": {
@@ -93,6 +93,7 @@
     "@capacitor/core": "^8.6.2",
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/ios": "^8.6.2",
+    "@capacitor/preferences": "^8.0.1",
     "@capacitor/push-notifications": "^8.1.3",
     "@capacitor/share": "^8.0.3",
     "@capacitor/splash-screen": "^8.0.2",

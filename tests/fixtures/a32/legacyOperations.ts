@@ -1,5 +1,5 @@
 import type { SetOpeningBalancesCommand } from '../../../shared/domain/commands';
-import { normalizeBillingPeriodKey } from "../legacy/services";
+import { normalizeBillingPeriodKey } from '../../../server/domain/billingPeriod';
 import { minimalVotingSnapshot } from '../../../server/assemblyPrivacy';
 import { queueMail, mailIsConfigured } from "../../../server/mailer";
 import { randomUUID } from "node:crypto";
@@ -7,7 +7,9 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { currentState, type State, type StateRepository } from "../../../server/repository";
 import { DependencyError } from '../../../server/dependencyErrors';
-import { executeMutation } from "../legacy/domain";
+import { dispatchMutation } from '../../../server/domain/dispatch';
+const executeMutation = (operation: string, args: unknown[]) =>
+  dispatchMutation(currentState(), { uid: 'a32-oracle', role: 'admin' }, operation, args);
 import {
   ApartmentSchema,
   BuildingSchema,

@@ -65,12 +65,13 @@ storage.setItem(STORAGE_KEYS.SYNDICS, JSON.stringify([{ id: 'synthetic-cabinet',
 const now = Date.now;
 Date.now = () => 1234567890;
 try {
-  const { addTransaction } = await import('./fixtures/legacy/services');
+  const { addTransaction } = await import('./helpers/liveDomainHarness');
   const transactions = await Promise.all(Array.from({ length: 12 }, (_, index) => addTransaction('synthetic-building', {
     date: '2026-10-22', description: `Synthetic expense ${index}`, amount: 1,
     type: 'expense', fundType: 'courant', category: 'maintenance', paymentMethod: 'especes',
+    overdraftOverrideReason: 'Test concurrence journal',
   })));
-  assert.equal(new Set(transactions.map(transaction => transaction.id)).size, 12);
+  assert.equal(new Set(transactions.map(transaction => transaction?.id)).size, 12);
   const financials = JSON.parse(storage.getItem(STORAGE_KEYS.SYNDICS)!)[0].buildings[0].financials;
   assert.equal(financials.transactions.length, 12);
   assert.equal(financials.balance, -12);

@@ -95,6 +95,7 @@ for (const c of cases) await test(c.name, async () => {
       }
       Object.values(node).forEach(normalizeQuittances);
     };
+    normalizeQuittances(before);
     normalizeQuittances(after);
   }
   assert.deepStrictEqual(after,before);

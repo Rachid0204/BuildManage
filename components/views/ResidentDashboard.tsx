@@ -1,56 +1,37 @@
-import { notifyOperation } from '../../utils/formFeedback';
 import ResidentPaymentModal from './ResidentPaymentModal';
-import React, { Suspense, useState, useMemo, useRef, useEffect } from 'react';
+import React, { Suspense, useState, useMemo, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Camera, Copy, HelpCircle, Image as ImageIcon, LogOut } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
-import { useToast } from '../common/Toast';
-import CameraCaptureModal, { compressImageFile } from '../common/CameraCaptureModal';
 import { useAuth, getHomeRouteForRole } from '../../contexts/AuthContext';
-import {
-  FinancialsIcon,
-  AnnouncementsIcon,
-  WrenchIcon,
-  PlusIcon,
-  QuittanceIcon,
-  ChatIcon,
-  PrestatairesIcon,
-  DocumentsIcon,
-} from '../icons/IconComponents';
-import NotificationBell from '../common/NotificationBell';
-import LanguageToggle from '../common/LanguageToggle';
-import BrandLogo from '../common/BrandLogo';
 import { useI18n } from '../../hooks/useI18n';
-import { useLegalFramework } from '../../hooks/useLegalFramework';
 import {
   getMaintenanceRequestsForResident,
-  addMaintenanceRequest,
   getChargesForResident,
   getQuittancesForResident,
-  generateQuittanceForCharge,
   getPaymentProofsForResident,
   getAssembleesGeneralesForBuilding,
   getPrestatairesForBuilding,
   getSyndics,
-  openAuthenticatedUpload,
 } from '../../firebase/services';
 import type {
-  MaintenanceRequest,
   Quittance,
   Syndic,
   Building,
   Resident,
 } from '../../types';
-import {
-  generateQuittancePDF,
-  exportResidentStatementPDF,
-  generatePvAgPDF,
-} from '../../services/pdfOnDemand';
 import Loading from '../common/Loading';
 import QuittancePreviewModal from './finance/modals/QuittancePreviewModal';
+import ResidentHeaderNav from './resident/ResidentHeaderNav';
+import ResidentMobileNav from './resident/ResidentMobileNav';
+import ResidentOverviewSummary from './resident/ResidentOverviewSummary';
+import ResidentOverviewActivity from './resident/ResidentOverviewActivity';
+import ResidentDocumentPreviewModal from './resident/ResidentDocumentPreviewModal';
+import ResidentReportIncidentModal from './resident/ResidentReportIncidentModal';
+import ResidentPasswordModal from './resident/ResidentPasswordModal';
+import type { ResidentTab } from './resident/residentTypes';
 
 const CommunityChat = React.lazy(() => import('./CommunityChat'));
 const ServiceProvidersDirectory = React.lazy(() => import('./ServiceProvidersDirectory'));
@@ -58,11 +39,10 @@ const ResidentAGVoting = React.lazy(() => import('./ResidentAGVoting'));
 const Maintenance = React.lazy(() => import('./Maintenance'));
 const ResidentHelpDrawer = React.lazy(() => import('../help/HelpDrawer'));
 
+
 const ResidentDashboard: React.FC = () => {
   const { userProfile, logout, changePassword } = useAuth();
-  const { t, tr, language } = useI18n();
-  const { legal } = useLegalFramework();
-  const { showToast } = useToast();
+  const { tr, language } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -78,17 +58,17 @@ const ResidentDashboard: React.FC = () => {
     [language]
   );
 
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'voting' | 'maintenance' | 'chat' | 'providers'
-  >('overview');
+  const [activeTab, setActiveTab] = useState<ResidentTab>('overview');
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isProofModalOpen, setIsProofModalOpen] = useState(false);
   const [selectedChargeId, setSelectedChargeId] = useState<string>('');
   const [selectedResidentQuittanceForPreview, setSelectedResidentQuittanceForPreview] =
     useState<Quittance | null>(null);
-  const [isDownloadingChargeQuit, setIsDownloadingChargeQuit] = useState<string | null>(null);
   const [previewDocId, setPreviewDocId] = useState<string | null>(null);
   const [selectedResidentBuildingId, setSelectedResidentBuildingId] = useState<string | null>(null);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [residentLightboxPhoto, setResidentLightboxPhoto] = useState<string | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState('');
 
   useEffect(() => {
     const handleNav = (e: Event) => {
@@ -103,27 +83,6 @@ const ResidentDashboard: React.FC = () => {
     return () => window.removeEventListener('syndik-resident-navigate', handleNav);
   }, []);
 
-  // Password Change State
-  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordMsg, setPasswordMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null
-  );
-
-  // Maintenance Form State
-  const [maintTitle, setMaintTitle] = useState('');
-  const [maintLocation, setMaintLocation] = useState('');
-  const [maintApartmentId, setMaintApartmentId] = useState<string>('common');
-  const [maintCategory, setMaintCategory] = useState<MaintenanceRequest['category']>('plumbing');
-  const [maintDesc, setMaintDesc] = useState('');
-  const [maintPriority, setMaintPriority] = useState<MaintenanceRequest['priority']>('medium');
-  const [maintPhotos, setMaintPhotos] = useState<string[]>([]);
-  const [isMaintCameraOpen, setIsMaintCameraOpen] = useState(false);
-  const [residentLightboxPhoto, setResidentLightboxPhoto] = useState<string | null>(null);
-  const maintPhotoInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [paymentNotice, setPaymentNotice] = useState('');
 
   // Fetch Syndic and Building Data
   const { data: syndics = [], isLoading: loadingResidence } = useQuery({
@@ -309,118 +268,12 @@ const ResidentDashboard: React.FC = () => {
         }).length
       : 0;
 
-  const reportMutation = useMutation({
-    mutationFn: (data: any) => {
-      const selectedApt =
-        data.apartmentId && data.apartmentId !== 'common'
-          ? myApartments.find((a) => a.id === data.apartmentId)
-          : undefined;
-      const resolvedApartmentId =
-        data.apartmentId === 'common'
-          ? 'common'
-          : selectedApt
-          ? selectedApt.id
-          : currentApartment?.id || 'common';
-      const resolvedApartmentNumber =
-        resolvedApartmentId === 'common'
-          ? 'Parties Communes'
-          : selectedApt
-          ? `Lot ${selectedApt.number}`
-          : currentApartment?.number
-          ? `Lot ${currentApartment.number}`
-          : undefined;
-      return addMaintenanceRequest({
-        ...data,
-        buildingId: activeBuilding?.id || userProfile?.buildingId || '',
-        residentId: currentResident?.id || userProfile?.uid || '',
-        residentName:
-          currentResident?.name ||
-          userProfile?.displayName ||
-          tr('Copropriétaire', 'مالك مشترك'),
-        apartmentId: resolvedApartmentId,
-        apartmentNumber: resolvedApartmentNumber,
-        photos: data.photos && data.photos.length > 0 ? data.photos : undefined,
-        photoUrl: data.photos && data.photos.length > 0 ? data.photos[0] : undefined,
-        status: 'pending',
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['maintenance', currentResident?.id] });
-      queryClient.invalidateQueries({ queryKey: ['maintenance', activeBuilding?.id] });
-      setIsReportModalOpen(false);
-      setMaintTitle('');
-      setMaintLocation('');
-      setMaintApartmentId(myApartments.length === 1 ? myApartments[0].id : 'common');
-      setMaintDesc('');
-      setMaintPhotos([]);
-    },
-  });
-
-  const handleMaintGallerySelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    try {
-      const validFiles = Array.from(files);
-      if (validFiles.length + maintPhotos.length > 5 || validFiles.some(f => !['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size > 5 * 1024 * 1024 || !f.size))
-        throw new Error(tr('Choisissez au maximum 5 photos JPG, PNG ou WebP de 5 Mo maximum chacune.', 'اختر حتى 5 صور JPG أو PNG أو WebP بحجم أقصى 5 ميغابايت لكل صورة.'));
-      const compressed = await Promise.all(validFiles.map((f) => compressImageFile(f)));
-      setMaintPhotos((prev) => [...prev, ...compressed]);
-    } catch (error) { notifyOperation({ operation: 'upload', error: error instanceof Error ? error.message : tr('Impossible de lire la photo.', 'تعذر قراءة الصورة.') }); }
-    finally { e.target.value = ''; }
-  };
 
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
   };
 
-  const handlePasswordSubmit = async () => {
-    setPasswordMsg(null);
-    if (newPassword.length < 10) {
-      setPasswordMsg({
-        type: 'error',
-        text: tr(
-          'Le nouveau mot de passe doit comporter au moins 10 caractères.',
-          'يجب أن تتكون كلمة المرور الجديدة من 10 أحرف على الأقل.'
-        ),
-      });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordMsg({
-        type: 'error',
-        text: tr('Les deux mots de passe ne correspondent pas.', 'كلمتا المرور غير متطابقتين.'),
-      });
-      return;
-    }
-    try {
-      await changePassword(newPassword);
-      notifyOperation({ operation: 'changePassword' });
-      setPasswordMsg({
-        type: 'success',
-        text: tr(
-          'Votre mot de passe personnel a été enregistré avec succès.',
-          'تم حفظ كلمة المرور الشخصية الخاصة بكم بنجاح.'
-        ),
-      });
-      setNewPassword('');
-      setConfirmPassword('');
-      setTimeout(() => {
-        setIsPasswordModalOpen(false);
-        setPasswordMsg(null);
-      }, 1500);
-    } catch (e: any) {
-      setPasswordMsg({
-        type: 'error',
-        text:
-          e?.message ||
-          tr(
-            'Erreur lors de la mise à jour du mot de passe.',
-            'حدث خطأ أثناء تحديث كلمة المرور.'
-          ),
-      });
-    }
-  };
 
   const getPendingProofCents = (chargeId: string) =>
     myProofs
@@ -467,199 +320,22 @@ const ResidentDashboard: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-100" dir={language === 'ar' ? 'rtl' : 'ltr'}>
-      {/* Top Navbar */}
-      <nav className="bg-slate-900 text-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16 items-center gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BrandLogo variant="lockup" theme="dark" size="xs" />
-              <span
-                className={`hidden sm:inline-flex text-xs px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap ${
-                  isOwnerResident
-                    ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/40'
-                    : 'bg-sky-600/30 text-sky-200 border border-sky-500/40'
-                }`}
-              >
-                {isOwnerResident ? t('residentPortal.ownerBadge') : t('residentPortal.tenantBadge')}
-              </span>
-              {residentMemberships.length > 1 ? (
-                <select
-                  aria-label={tr('Changer de résidence', 'تغيير الإقامة')}
-                  value={activeBuilding?.id || ''}
-                  onChange={(e) => setSelectedResidentBuildingId(e.target.value)}
-                  className="text-xs bg-slate-800 text-slate-100 border border-slate-700 rounded-lg px-2 py-1.5 min-h-[36px] font-medium focus:outline-none focus:ring-2 focus:ring-teal-500 max-w-[140px] sm:max-w-none truncate"
-                >
-                  {residentMemberships.map((m) => (
-                    <option key={m.building.id} value={m.building.id}>
-                      {m.building.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                activeBuilding && (
-                  <span className="text-xs text-slate-300 font-medium hidden md:inline truncate">
-                    • {activeBuilding.name}
-                    {currentApartment
-                      ? ` (${t('residentPortal.lotLabel', { number: currentApartment.number })})`
-                      : ''}
-                  </span>
-                )
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              <span className="text-xs sm:text-sm text-slate-300 hidden md:inline">
-                <strong>{currentResident?.name || userProfile?.displayName}</strong>
-              </span>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPasswordMsg(null);
-                  setIsPasswordModalOpen(true);
-                }}
-                aria-label={t('residentPortal.passwordBtn')}
-                className="inline-flex items-center justify-center gap-1 text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 sm:px-2.5 py-1.5 min-w-[36px] min-h-[36px] rounded-lg border border-slate-700 font-medium"
-                title={t('residentPortal.passwordBtn')}
-              >
-                <span aria-hidden="true">🔑</span>
-                <span className="hidden sm:inline">{t('residentPortal.passwordBtn')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsHelpOpen(true)}
-                aria-label={tr('Guide Résident', 'دليل الساكن')}
-                className="inline-flex items-center justify-center gap-1 text-xs bg-slate-800 hover:bg-slate-700 text-teal-200 px-2 sm:px-2.5 py-1.5 min-w-[36px] min-h-[36px] rounded-lg border border-slate-700 font-bold"
-              >
-                <HelpCircle className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">{tr('Aide', 'مساعدة')}</span>
-              </button>
-
-              <NotificationBell />
-
-              <LanguageToggle variant="dark" compactMobile />
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                aria-label={t('header.logout')}
-                className="inline-flex items-center justify-center gap-1.5 text-xs text-rose-400 hover:text-rose-200 hover:bg-slate-800 transition-colors font-semibold px-2 min-w-[36px] min-h-[36px] rounded-lg"
-              >
-                <LogOut className="w-4 h-4 shrink-0 sm:hidden" />
-                <span className="hidden sm:inline">{t('header.logout')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </nav>
-
-      {/* First-Login Temporary Password Notice */}
-      {userProfile?.mustChangePassword && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-3">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-            <div className="text-xs text-amber-950">
-              <span className="font-bold">🔐 {t('residentPortal.tempPasswordTitle')}</span>{' '}
-              {t('residentPortal.tempPasswordDesc')}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPasswordMsg(null);
-                setIsPasswordModalOpen(true);
-              }}
-              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0"
-            >
-              {t('residentPortal.customizePasswordBtn')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Sub Navigation Bar for Resident Features */}
-      <div className="bg-white border-b border-slate-200 sticky top-0 z-10 shadow-xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar py-2.5">
-            <button
-              onClick={() => setActiveTab('overview')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
-                activeTab === 'overview'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span>🏠</span>
-              <span>{t('residentPortal.tabOverview')}</span>
-            </button>
-
-            {isOwnerResident && (
-              <button
-                onClick={() => setActiveTab('voting')}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
-                  activeTab === 'voting'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                <span>🗳️</span>
-                <span>{t('residentPortal.tabAg')}</span>
-                {unvotedResolutionsCount > 0 ? (
-                  <span className="text-[10px] bg-emerald-500 text-white px-2 py-0.5 rounded-full font-bold animate-pulse">
-                    {unvotedResolutionsCount}
-                  </span>
-                ) : (
-                  <span className="text-[10px] bg-teal-100 text-teal-800 px-1.5 py-0.2 rounded font-bold">
-                    AG
-                  </span>
-                )}
-              </button>
-            )}
-
-            <button
-              onClick={() => setActiveTab('maintenance')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
-                activeTab === 'maintenance'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span>🔧</span>
-              <span>{t('residentPortal.tabMaintenance')}</span>
-              <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-bold">
-                {myRequests.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('chat')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
-                activeTab === 'chat'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span>💬</span>
-              <span>{t('residentPortal.tabChat')}</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('providers')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
-                activeTab === 'providers'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span>🛠️</span>
-              <span>{t('sidebar.prestataires')}</span>
-              <span className="text-[10px] bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded font-bold">
-                24/7
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <ResidentHeaderNav
+        userProfile={userProfile}
+        currentResident={currentResident}
+        currentApartment={currentApartment}
+        activeBuilding={activeBuilding}
+        residentMemberships={residentMemberships}
+        isOwnerResident={isOwnerResident}
+        activeTab={activeTab}
+        unvotedResolutionsCount={unvotedResolutionsCount}
+        requestsCount={myRequests.length}
+        onSelectBuilding={setSelectedResidentBuildingId}
+        onSelectTab={setActiveTab}
+        onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
+        onOpenHelp={() => setIsHelpOpen(true)}
+        onLogout={handleLogout}
+      />
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto py-4 sm:py-8 px-3 sm:px-6 lg:px-8 pb-24 md:pb-10 space-y-6">
@@ -719,835 +395,57 @@ const ResidentDashboard: React.FC = () => {
 
         {activeTab === 'overview' && (
           <>
-            {/* AG Digital Voting Banner if session is actively open for owner residents */}
-            {isOwnerResident && isActiveAGVotingOpen && activeAGSession && (
-              <Card className="p-4 bg-gradient-to-r from-teal-900 to-slate-900 text-white border-none shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-teal-800 text-teal-200 flex items-center justify-center font-bold text-lg shrink-0">
-                      🗳️
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                          {tr('Scrutin en cours', 'تصويت جاري')}
-                        </span>
-                        <span className="text-xs text-teal-200">{activeAGSession.title}</span>
-                      </div>
-                      <p className="text-xs text-teal-100 mt-1">
-                        {tr('Vous disposez de', 'تتوفرون على')}{' '}
-                        <strong>
-                          {totalOwnedTantiemes} {tr('tantièmes', 'جزءاً عقارياً')}
-                        </strong>{' '}
-                        {tr('de copropriété pour voter.', 'من الملكية المشتركة للتصويت.')}
-                        {unvotedResolutionsCount > 0 ? (
-                          <span className="text-amber-300 font-semibold ms-1">
-                            (
-                            {tr(
-                              `${unvotedResolutionsCount} délibération(s) en attente de votre vote`,
-                              `${unvotedResolutionsCount} قرار(ات) في انتظار تصويتكم`
-                            )}
-                            )
-                          </span>
-                        ) : (
-                          <span className="text-emerald-300 font-semibold ms-1">
-                            ({tr('Tous vos votes ont été enregistrés ✓', 'تم تسجيل جميع أصواتكم ✓')})
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                  </div>
+            <ResidentOverviewSummary
+              activeBuilding={activeBuilding}
+              activeSyndic={activeSyndic}
+              currentResident={currentResident}
+              currentApartment={currentApartment}
+              myApartments={myApartments}
+              myCharges={myCharges}
+              pendingCharges={pendingCharges}
+              payableCharges={payableCharges}
+              myQuittances={myQuittances}
+              totalPendingAmount={totalPendingAmount}
+              isOwnerResident={isOwnerResident}
+              isActiveAGVotingOpen={isActiveAGVotingOpen}
+              activeAGSession={activeAGSession}
+              totalOwnedTantiemes={totalOwnedTantiemes}
+              unvotedResolutionsCount={unvotedResolutionsCount}
+              currencyFormatter={currencyFormatter}
+              onSelectTab={setActiveTab}
+              onOpenPaymentProof={(chargeId) => {
+                setPaymentNotice('');
+                setSelectedChargeId(chargeId);
+                setIsProofModalOpen(true);
+              }}
+            />
 
-                  <Button
-                    variant="light"
-                    onClick={() => setActiveTab('voting')}
-                    className="text-xs font-bold shrink-0 shadow-xs min-h-[38px]"
-                  >
-                    {tr('Accéder au Scrutin Numérique →', 'الولوج إلى التصويت الرقمي ←')}
-                  </Button>
-                </div>
-              </Card>
-            )}
-
-            {/* KPI Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {/* My Lot Card */}
-              <Card className="p-5 border-s-4 border-s-teal-600 bg-white">
-                <div className="flex justify-between items-start gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      {myApartments.length > 1
-                        ? tr('Mes Lots', 'وحداتي السكنية')
-                        : tr('Mon Logement', 'وحدتي السكنية')}
-                    </p>
-                    <h3 className="text-xl font-bold text-slate-900 mt-1">
-                      {activeBuilding?.name || tr('Résidence', 'الإقامة')}
-                    </h3>
-                    {myApartments.length > 1 ? (
-                      <p className="text-sm text-teal-800 font-semibold mt-0.5">
-                        {tr('Lots', 'الوحدات')}{' '}
-                        {myApartments.map((a) => a.number).join(', ')} ({myApartments.length})
-                      </p>
-                    ) : (
-                      <p className="text-sm text-teal-800 font-semibold mt-0.5">
-                        {tr('Appartement Lot', 'شقة رقم')} {currentApartment?.number || '—'} (
-                        {tr('Étage', 'الطابق')} {currentApartment?.floor ?? '—'})
-                      </p>
-                    )}
-                  </div>
-                  <span className="text-xs font-mono font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded shrink-0">
-                    {myApartments.reduce((sum, a) => sum + (a.tantiemes || 0), 0)} /{' '}
-                    {activeBuilding?.totalTantiemes || 1000}
-                  </span>
-                </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between text-xs text-slate-600 font-mono">
-                  <span>
-                    {tr('Superficie :', 'المساحة :')}{' '}
-                    {myApartments.length > 0
-                      ? myApartments.reduce((sum, a) => sum + (a.area || 0), 0)
-                      : '—'}{' '}
-                    m²
-                  </span>
-                  <span>
-                    {tr('Statut :', 'الصفة :')}{' '}
-                    {currentResident?.isOwner
-                      ? tr('Propriétaire', 'مالك مشترك')
-                      : tr('Locataire', 'مكتري')}
-                  </span>
-                </div>
-              </Card>
-
-              {/* Pending Charges Card */}
-              <Card className="p-5 border-s-4 border-s-amber-500 bg-white">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      {tr('Charges en Attente', 'المساهمات قيد الأداء')}
-                    </p>
-                    <p className="text-2xl font-bold font-mono text-slate-900 mt-1 tabular-nums">
-                      {currencyFormatter.format(totalPendingAmount)}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {pendingCharges.length}{' '}
-                      {tr('appel(s) de fonds à régulariser', 'طلب(ات) أداء للتسوية')}
-                    </p>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-amber-50 text-amber-700">
-                    <FinancialsIcon />
-                  </div>
-                </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
-                  <span className="text-slate-500">
-                    {tr('Par virement bancaire :', 'عبر تحويل بنكي :')}
-                  </span>
-                  <button
-                    onClick={() => {
-                      if (payableCharges.length > 0) {
-                        setPaymentNotice('');
-                        setSelectedChargeId(payableCharges[0].id);
-                        setIsProofModalOpen(true);
-                      } else {
-                        showToast(
-                          tr(
-                            'Aucune charge à régler ou un justificatif est déjà en cours de validation.',
-                            'لا توجد مساهمة مستحقة أو أن إثبات الأداء قيد التحقق.'
-                          ),
-                          'info'
-                        );
-                      }
-                    }}
-                    className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline"
-                  >
-                    {tr('Déposer un reçu de virement', 'إيداع وصل التحويل البنكي')}
-                  </button>
-                </div>
-              </Card>
-
-              {/* Quittances Certified Card */}
-              <Card className="p-5 border-s-4 border-s-emerald-600 bg-white">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      {tr('Quittances Certifiées', 'وصولات الأداء المعتمدة')}
-                    </p>
-                    <p className="text-2xl font-bold font-mono text-emerald-800 mt-1 tabular-nums">
-                      {myQuittances.length}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {tr('Attestations officielles', 'شهادات إبراء رسمية')}
-                    </p>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-700">
-                    <QuittanceIcon />
-                  </div>
-                </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-emerald-700 font-medium">
-                  <span>
-                    {tr(
-                      'Téléchargeables pour notaire ou archivage',
-                      'قابلة للتحميل بصيغة PDF للتوثيق أو الأرشفة'
-                    )}
-                  </span>
-                  {activeBuilding && currentResident && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void exportResidentStatementPDF(
-                          activeBuilding,
-                          activeSyndic,
-                          currentResident,
-                          myApartments,
-                          myCharges,
-                          myQuittances
-                        );
-                      }}
-                      className="text-xs font-bold text-teal-700 hover:text-teal-900 underline shrink-0"
-                    >
-                      {tr('Relevé PDF', 'كشف الحساب PDF')}
-                    </button>
-                  )}
-                </div>
-              </Card>
-            </div>
-
-            {/* Bank Details for Wire Transfers */}
-            <Card className="p-4 bg-teal-50 border border-teal-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div>
-                  <span className="font-bold text-teal-950 uppercase tracking-wider block">
-                    {tr(
-                      'Coordonnées Bancaires de la Copropriété (Pour vos virements)',
-                      'المعلومات البنكية للملكية المشتركة (لتحويلاتكم البنكية)'
-                    )}
-                  </span>
-                  <p className="text-teal-800 mt-0.5">
-                    {tr('Banque :', 'البنك :')}{' '}
-                    <strong>{activeBuilding?.bankName || tr('Non renseignée', 'غير محدد')}</strong>
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="bg-white px-3 py-1.5 rounded border border-teal-300 font-mono font-bold text-teal-900 text-sm select-all">
-                    {activeBuilding?.bankRib
-                      ? <>RIB : {activeBuilding.bankRib}</>
-                      : tr('Contactez votre syndic pour obtenir les coordonnées bancaires avant tout virement.', 'تواصل مع السنديك للحصول على المعلومات البنكية قبل أي تحويل.')}
-                  </div>
-                  {activeBuilding?.bankRib && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(activeBuilding.bankRib!);
-                          showToast(tr('RIB copié dans le presse-papiers.', 'تم نسخ رقم الحساب البنكي.'), 'success');
-                        } catch {
-                          showToast(tr('Impossible de copier automatiquement le RIB.', 'تعذر نسخ رقم الحساب تلقائياً.'), 'error');
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-300 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{tr('Copier le RIB', 'نسخ RIB')}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </Card>
-
-            {/* Owner-Only Collective Financial Transparency Summary (Zero Neighbor PII) */}
-            {isOwnerResident && activeBuilding?.financials && (
-              <Card className="p-4 sm:p-5 bg-white border border-slate-200">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm">
-                      {tr(
-                        'Transparence Financière de la Copropriété',
-                        'الشفافية المالية للملكية المشتركة',
-                      )}
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      {tr(
-                        'Situation collective des fonds et répartition des charges communes de la résidence',
-                        'الوضعية الجماعية لصناديق الإقامة وتوزيع المصاريف المشتركة',
-                      )}
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full self-start sm:self-center">
-                    {tr('Vue Copropriétaire', 'عرض الملاك المشتركين')}
-                  </span>
-                </div>
-                {(() => {
-                  const workingBalance = activeBuilding.financials.balance ?? 0;
-                  const reserveBalance = activeBuilding.financials.reserveFundBalance ?? 0;
-                  const txs = activeBuilding.financials.transactions || [];
-                  const reversedIds = new Set(
-                    txs.map((tx) => tx.reversalOf).filter(Boolean) as string[],
-                  );
-                  const categoryTotals = new Map<string, number>();
-                  for (const tx of txs) {
-                    if (
-                      tx.type === 'expense' &&
-                      !tx.reversalOf &&
-                      !reversedIds.has(tx.id)
-                    ) {
-                      const cat = tx.category || 'other_expense';
-                      categoryTotals.set(
-                        cat,
-                        Math.round(((categoryTotals.get(cat) || 0) + Math.abs(tx.amount)) * 100) /
-                          100,
-                      );
-                    }
-                  }
-                  const catLabels: Record<string, string> = {
-                    maintenance: tr('Maintenance & Réparations', 'الصيانة والإصلاحات'),
-                    utilities: tr('Eau & Électricité communes', 'الماء والكهرباء المشتركة'),
-                    cleaning: tr('Nettoyage & Ménage', 'النظافة'),
-                    security: tr('Gardiennage & Sécurité', 'الحراسة والأمن'),
-                    gardening: tr('Jardinage', 'البستنة'),
-                    insurance: tr('Assurance', 'التأمين'),
-                    management: tr('Frais de gestion', 'مصاريف التسيير'),
-                    other_expense: tr('Autres dépenses', 'مصاريف أخرى'),
-                  };
-                  const topCategories = [...categoryTotals.entries()]
-                    .sort((a, b) => b[1] - a[1])
-                    .slice(0, 4);
-
-                  return (
-                    <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <span className="text-[11px] text-slate-500 block">
-                          {tr('Trésorerie Courante', 'رصيد الحساب الجاري')}
-                        </span>
-                        <span className="font-mono font-bold text-base text-slate-900 mt-0.5 block">
-                          {currencyFormatter.format(workingBalance)}
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-lg bg-teal-50/60 border border-teal-200">
-                        <span className="text-[11px] text-teal-800 block">
-                          {tr('Fonds de Réserve (Travaux)', 'صندوق الاحتياط للأشغال')}
-                        </span>
-                        <span className="font-mono font-bold text-base text-teal-900 mt-0.5 block">
-                          {currencyFormatter.format(reserveBalance)}
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
-                        <span className="text-[11px] text-slate-500 block font-semibold">
-                          {tr('Principaux postes de dépenses :', 'أهم أبواب المصاريف المشتركة:')}
-                        </span>
-                        {topCategories.length > 0 ? (
-                          topCategories.map(([cat, amt]) => (
-                            <div key={cat} className="flex items-center justify-between gap-2">
-                              <span className="text-slate-700 truncate">
-                                {catLabels[cat] || cat}
-                              </span>
-                              <span className="font-mono font-semibold text-slate-900 shrink-0">
-                                {currencyFormatter.format(amt)}
-                              </span>
-                            </div>
-                          ))
-                        ) : (
-                          <span className="text-slate-400 italic">
-                            {tr('Aucune dépense comptabilisée', 'لا توجد مصاريف مسجلة بعد')}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </Card>
-            )}
-
-            {/* Section: Pending Charges & Proofs */}
-            {paymentNotice && <p role="status" className="p-3 rounded bg-emerald-50 text-emerald-800 text-sm">{paymentNotice}</p>}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 space-y-4">
-                <Card className="p-5">
-                  <div className="flex justify-between items-center pb-3 border-b border-slate-200">
-                    <div>
-                      <h3 className="font-bold text-slate-900 text-sm">
-                        {tr('Cotisations & Appels de Fonds', 'المساهمات وطلبات الأداء الشهرية')}
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        {tr(
-                          'Réglez vos charges par virement et transmettez votre bordereau',
-                          'أدّوا مساهماتكم عبر تحويل بنكي وأرسلوا إثبات الأداء'
-                        )}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 mt-3">
-                    {myCharges.map((charge) => {
-                      const pendingProofsForCharge = myProofs.filter(
-                        (p) => p.chargeId === charge.id && p.status === 'pending'
-                      );
-                      const pendingProofCents = pendingProofsForCharge.reduce(
-                        (s, p) => s + Math.max(0, Math.round((p.amount || 0) * 100)),
-                        0
-                      );
-                      const proof = pendingProofsForCharge[0];
-                      const rejectedProof = myProofs.find((p) => p.chargeId === charge.id && p.status === 'rejected');
-                      const paidCents = Math.round((charge.paidAmount || 0) * 100);
-                      const remainingCents = getChargeRemainingCents(charge);
-                      const submittableCents = Math.max(0, remainingCents - pendingProofCents);
-                      const isPartial = charge.status !== 'paid' && paidCents > 0 && remainingCents > 0;
-                      const activeChargeReceipts = myQuittances.filter(
-                        (q) => q.chargeId === charge.id && !q.voidedAt
-                      );
-                      const chargeApartment =
-                        myApartments.find((a) => a.id === charge.apartmentId) || currentApartment;
-
-                      return (
-                        <div
-                          key={charge.id}
-                          className="py-3 flex items-center justify-between gap-3 text-xs sm:text-sm"
-                        >
-                          <div>
-                            <div className="font-semibold text-slate-900">{charge.description}</div>
-                            <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
-                              <span>
-                                {tr('Échéance :', 'تاريخ الاستحقاق :')}{' '}
-                                {new Date(charge.dueDate).toLocaleDateString(dateLocale)}
-                              </span>
-                              {isPartial && (
-                                <span className="text-sky-700 bg-sky-50 px-2 py-0.5 rounded font-medium">
-                                  {tr('Partiellement payée', 'مؤدى جزئياً')} ·{' '}
-                                  {tr('Réglé :', 'المؤدى:')} {currencyFormatter.format(paidCents / 100)} / {currencyFormatter.format(charge.amount)}
-                                </span>
-                              )}
-                              {pendingProofsForCharge.length > 0 && (
-                                <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded font-medium">
-                                  {pendingProofsForCharge.length === 1
-                                    ? tr(
-                                        `Virement en cours de validation (Réf: ${proof.referenceNumber})`,
-                                        `تحويل قيد التحقق (مرجع: ${proof.referenceNumber})`
-                                      )
-                                    : tr(
-                                        `${pendingProofsForCharge.length} virements en validation (${currencyFormatter.format(pendingProofCents / 100)})`,
-                                        `${pendingProofsForCharge.length} تحويلات قيد التحقق (${currencyFormatter.format(pendingProofCents / 100)})`
-                                      )}
-                                </span>
-                              )}
-                              {!proof && rejectedProof && charge.status !== 'paid' && (
-                                <span className="text-rose-700">{tr('Justificatif rejeté :', 'إثبات مرفوض:')} {rejectedProof.rejectionReason || tr('Veuillez transmettre un nouveau justificatif.', 'يرجى إرسال إثبات جديد.')}</span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 sm:gap-3 shrink-0 flex-wrap justify-end">
-                            <span className="font-mono font-bold text-slate-900">
-                              {currencyFormatter.format(charge.status === 'paid' ? charge.amount : remainingCents / 100)}
-                            </span>
-
-                            {charge.status === 'paid' ? (
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                                  {tr('✓ Réglé', '✓ مؤدى')}
-                                </span>
-                                <button
-                                  onClick={async () => {
-                                    try {
-                                      setIsDownloadingChargeQuit(charge.id);
-                                      const matchingQuit = activeChargeReceipts[0];
-                                      if (matchingQuit) {
-                                        const receiptApt =
-                                          myApartments.find((a) => a.id === matchingQuit.apartmentId) ||
-                                          chargeApartment;
-                                        await generateQuittancePDF(
-                                          matchingQuit,
-                                          activeBuilding!,
-                                          activeSyndic,
-                                          receiptApt,
-                                          currentResident
-                                        );
-                                      } else if (activeBuilding) {
-                                        const generated = await generateQuittanceForCharge(
-                                          charge.id,
-                                          activeBuilding.id
-                                        );
-                                        queryClient.invalidateQueries({
-                                          queryKey: ['quittances', currentResident?.id],
-                                        });
-                                        await generateQuittancePDF(
-                                          generated,
-                                          activeBuilding,
-                                          activeSyndic,
-                                          chargeApartment,
-                                          currentResident
-                                        );
-                                      }
-                                    } finally {
-                                      setIsDownloadingChargeQuit(null);
-                                    }
-                                  }}
-                                  disabled={isDownloadingChargeQuit === charge.id}
-                                  className="px-2.5 py-1 text-xs bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold rounded transition-colors flex items-center gap-1"
-                                  title={tr(
-                                    'Télécharger la quittance libératoire officielle',
-                                    'تحميل وصل الإبراء الرسمي بصيغة PDF'
-                                  )}
-                                >
-                                  <QuittanceIcon />
-                                  <span>
-                                    {isDownloadingChargeQuit === charge.id
-                                      ? tr('Génération...', 'جاري الإنشاء...')
-                                      : tr('Quittance PDF', 'وصل PDF')}
-                                  </span>
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                {activeChargeReceipts.length > 0 && (
-                                  <button
-                                    onClick={() =>
-                                      generateQuittancePDF(
-                                        activeChargeReceipts[0],
-                                        activeBuilding!,
-                                        activeSyndic,
-                                        myApartments.find(
-                                          (a) => a.id === activeChargeReceipts[0].apartmentId
-                                        ) || chargeApartment,
-                                        currentResident
-                                      )
-                                    }
-                                    className="px-2.5 py-1 text-xs bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold rounded transition-colors flex items-center gap-1"
-                                  >
-                                    <QuittanceIcon />
-                                    <span>{tr('Quittance PDF', 'وصل PDF')}</span>
-                                  </button>
-                                )}
-                                {submittableCents > 0 ? (
-                                  <button
-                                    onClick={() => {
-                                      setPaymentNotice('');
-                                      setSelectedChargeId(charge.id);
-                                      setIsProofModalOpen(true);
-                                    }}
-                                    className="px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white font-medium rounded text-xs transition-colors"
-                                  >
-                                    {tr('Transmettre Justificatif', 'إرسال إثبات الأداء')}
-                                  </button>
-                                ) : (
-                                  <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded">
-                                    {tr('Vérification en cours', 'قيد التحقق')}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {myCharges.length === 0 && (
-                      <p className="text-center text-slate-500 text-xs py-4">
-                        {tr('Aucune charge enregistrée pour ce lot.', 'لا توجد أي مساهمات مسجلة لهذه الشقة.')}
-                      </p>
-                    )}
-                  </div>
-                </Card>
-
-                {/* Maintenance Tickets Section with Live Progress Preview */}
-                <Card className="p-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                    <div>
-                      <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                        <WrenchIcon />
-                        <span>
-                          {tr('Suivi de mes Incidents & Réparations', 'تتبع الأعطاب وطلبات الإصلاح')}
-                        </span>
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        {tr(
-                          "Consultez l'avancement, les notes du Syndic et les photos d'intervention",
-                          'اطلعوا على مراحل التقدم، ملاحظات السنديك وصور التدخل التقني'
-                        )}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('maintenance')}
-                        className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-xs transition-colors"
-                      >
-                        {tr('Suivi détaillé & photos →', 'تتبع مفصل وصور ←')}
-                      </button>
-                      <Button
-                        onClick={() => setIsReportModalOpen(true)}
-                        className="text-xs flex items-center gap-1"
-                      >
-                        <PlusIcon />
-                        <span>{tr('Signaler', 'تبليغ')}</span>
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 mt-3">
-                    {myRequests.map((req) => {
-                      const stage =
-                        req.status === 'completed'
-                          ? 4
-                          : req.status === 'in_progress'
-                          ? (req.updates?.length || 0) >= 2
-                            ? 3
-                            : 2
-                          : 1;
-                      return (
-                        <div key={req.id} className="py-3.5 space-y-2">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="space-y-0.5">
-                              <div className="flex items-center gap-2 text-xs">
-                                <span className="font-bold text-slate-900">
-                                  {req.title || req.description}
-                                </span>
-                                <span className="text-slate-400 font-mono text-[11px]">
-                                  · {new Date(req.createdAt).toLocaleDateString(dateLocale)}
-                                </span>
-                              </div>
-                              <p className="text-xs text-slate-600 line-clamp-2">{req.description}</p>
-                            </div>
-                            <span
-                              className={`text-xs px-2.5 py-0.5 rounded-full font-bold shrink-0 ${
-                                req.status === 'completed'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : req.completionPending
-                                  ? 'bg-indigo-100 text-indigo-800'
-                                  : req.status === 'in_progress'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {req.status === 'completed'
-                                ? tr('✓ Résolu', '✓ منجز')
-                                : req.completionPending
-                                ? tr('🔔 À valider', '🔔 للتأكيد')
-                                : req.status === 'in_progress'
-                                ? tr('🔧 En cours', '🔧 قيد الإنجاز')
-                                : tr('⏳ Reçu', '⏳ تم الاستلام')}
-                            </span>
-                          </div>
-
-                          {/* Mini Progress Bar */}
-                          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80 space-y-1.5">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="text-slate-600 font-medium">
-                                {req.prestataireId || req.assignedTo
-                                  ? `${tr('Prestataire :', 'مقدم الخدمة :')} ${resolveProviderName(req.prestataireId || req.assignedTo)}`
-                                  : tr(
-                                      "En attente d'assignation prestataire",
-                                      'في انتظار تعيين تقني مختص'
-                                    )}
-                              </span>
-                              <span className="font-mono font-bold text-teal-800">
-                                {tr(`Étape ${stage}/4`, `مرحلة ${stage}/4`)}
-                              </span>
-                            </div>
-                            <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  req.status === 'completed'
-                                    ? 'bg-emerald-600'
-                                    : req.status === 'in_progress'
-                                    ? 'bg-teal-600'
-                                    : 'bg-amber-500'
-                                }`}
-                                style={{ width: `${(stage / 4) * 100}%` }}
-                              />
-                            </div>
-                            {req.syndicNotes && (
-                              <p className="text-[11px] text-slate-700 italic">
-                                🏢 {tr('Note Syndic :', 'ملاحظة السنديك :')} « {req.syndicNotes} »
-                              </p>
-                            )}
-                            {((req.photos && req.photos.length > 0) || req.photoUrl) && (
-                              <div className="flex items-center gap-2 pt-1 overflow-x-auto">
-                                {(req.photos && req.photos.length > 0
-                                  ? req.photos
-                                  : req.photoUrl
-                                  ? [req.photoUrl]
-                                  : []
-                                ).map((photo, pIdx) => (
-                                  <button
-                                    key={pIdx}
-                                    type="button"
-                                    onClick={() => setResidentLightboxPhoto(photo)}
-                                    className="w-12 h-12 rounded-lg overflow-hidden border border-teal-300 shrink-0 hover:opacity-90 transition-opacity"
-                                    title={tr('Agrandir la photo', 'تكبير الصورة')}
-                                  >
-                                    <img
-                                      src={photo}
-                                      alt=""
-                                      className="w-full h-full object-cover"
-                                    />
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {myRequests.length === 0 && (
-                      <p className="text-center text-slate-500 text-xs py-4">
-                        {tr('Aucun incident en cours.', 'لا يوجد أي عطب مسجل حالياً.')}
-                      </p>
-                    )}
-                  </div>
-                </Card>
-              </div>
-
-              {/* Right Column: Quittances & Announcements */}
-              <div className="lg:col-span-5 space-y-4">
-                {/* Quittances Box */}
-                <Card className="p-5">
-                  <div className="flex justify-between items-center pb-3 border-b border-slate-200">
-                    <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                      <QuittanceIcon />
-                      <span>
-                        {tr('Mes Quittances Certifiées', 'وصولات الأداء المعتمدة')}
-                      </span>
-                    </h3>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 mt-3">
-                    {myQuittances.map((quit) => (
-                      <div
-                        key={quit.id}
-                        className="py-2.5 flex items-center justify-between gap-2"
-                      >
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`font-mono font-bold text-xs ${quit.voidedAt ? 'text-rose-700 line-through' : 'text-teal-800'}`}>
-                              {quit.quittanceNumber}
-                            </span>
-                            {quit.voidedAt && (
-                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                                {tr('Annulée', 'ملغى')}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {quit.periodCovered} · {currencyFormatter.format(quit.amount)}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            onClick={() => setSelectedResidentQuittanceForPreview(quit)}
-                            className="px-2 py-1 text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 font-medium transition-colors"
-                            title={tr("Consulter l'attestation libératoire", 'معاينة شهادة الإبراء')}
-                          >
-                            {tr('Aperçu', 'معاينة')}
-                          </button>
-                          {!quit.voidedAt && (
-                            <button
-                              onClick={() =>
-                                generateQuittancePDF(
-                                  quit,
-                                  activeBuilding!,
-                                  activeSyndic,
-                                  myApartments.find((a) => a.id === quit.apartmentId) || currentApartment,
-                                  currentResident
-                                )
-                              }
-                              className="px-2.5 py-1 text-xs bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold rounded transition-colors flex items-center gap-1"
-                            >
-                              <QuittanceIcon />
-                              <span>PDF</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-
-                    {myQuittances.length === 0 && (
-                      <p className="text-center text-slate-500 text-xs py-4">
-                        {tr(
-                          "Aucune quittance disponible pour l'instant. Dès validation de vos virements, vos quittances apparaîtront ici.",
-                          'لا يوجد أي وصل متاح حالياً. بمجرد المصادقة على تحويلاتكم البنكية، ستظهر وصولاتكم المعتمدة هنا.'
-                        )}
-                      </p>
-                    )}
-                  </div>
-                </Card>
-
-                {/* Announcements Box */}
-                <Card className="p-5">
-                  <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5 pb-3 border-b border-slate-200">
-                    <AnnouncementsIcon />
-                    <span>{tr('Annonces de la Résidence', 'إعلانات وبلاغات الإقامة')}</span>
-                  </h3>
-
-                  <div className="space-y-3 mt-3">
-                    {(activeBuilding?.announcements || []).map((ann) => (
-                      <div key={ann.id} className="border-b border-slate-100 pb-3 last:border-b-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-slate-900 text-xs">{ann.title}</p>
-                          {ann.priority === 'urgent' && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                              {tr('Urgent', 'عاجل')}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 font-mono">
-                          {new Date(ann.date).toLocaleDateString(dateLocale)}
-                        </p>
-                        <p className="text-xs text-slate-600 mt-1 whitespace-pre-line">
-                          {ann.content}
-                        </p>
-                      </div>
-                    ))}
-                    {(!activeBuilding?.announcements || activeBuilding.announcements.length === 0) && (
-                      <p className="text-xs text-slate-500 py-3 text-center">
-                        {tr(
-                          'Aucune annonce publiée pour cette résidence.',
-                          'لا توجد أي إعلانات منشورة لهذه الإقامة.'
-                        )}
-                      </p>
-                    )}
-                  </div>
-                </Card>
-
-                {/* Official Co-ownership Documents Box */}
-                <Card className="p-5">
-                  <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5 pb-3 border-b border-slate-200">
-                    <DocumentsIcon />
-                    <span>
-                      {tr(
-                        'Documents Officiels de la Copropriété',
-                        'الوثائق الرسمية للملكية المشتركة'
-                      )}
-                    </span>
-                  </h3>
-                  <div className="divide-y divide-slate-100 mt-2">
-                    {(activeBuilding?.documents || []).map((docItem) => (
-                      <div
-                        key={docItem.id}
-                        className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-800 truncate">{docItem.name}</p>
-                          <p className="text-[11px] text-slate-400 font-mono">
-                            {docItem.size} ·{' '}
-                            {new Date(docItem.uploadedAt).toLocaleDateString(dateLocale)}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDocId(docItem.id)}
-                          className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-slate-700 font-semibold text-xs shrink-0 transition-colors"
-                        >
-                          {tr('Consulter', 'اطلاع')}
-                        </button>
-                      </div>
-                    ))}
-                    {(!activeBuilding?.documents || activeBuilding.documents.length === 0) && (
-                      <p className="text-xs text-slate-500 py-3 text-center">
-                        {tr('Aucun document publié.', 'لا توجد أي وثيقة منشورة.')}
-                      </p>
-                    )}
-                  </div>
-                </Card>
-              </div>
-            </div>
+            <ResidentOverviewActivity
+              activeBuilding={activeBuilding}
+              activeSyndic={activeSyndic}
+              currentResident={currentResident}
+              currentApartment={currentApartment}
+              myApartments={myApartments}
+              myCharges={myCharges}
+              myProofs={myProofs}
+              myQuittances={myQuittances}
+              myRequests={myRequests}
+              paymentNotice={paymentNotice}
+              currencyFormatter={currencyFormatter}
+              dateLocale={dateLocale}
+              getChargeRemainingCents={getChargeRemainingCents}
+              resolveProviderName={resolveProviderName}
+              onSelectTab={setActiveTab}
+              onOpenPaymentProof={(chargeId) => {
+                setPaymentNotice('');
+                setSelectedChargeId(chargeId);
+                setIsProofModalOpen(true);
+              }}
+              onOpenReportModal={() => setIsReportModalOpen(true)}
+              onOpenLightboxPhoto={setResidentLightboxPhoto}
+              onPreviewQuittance={setSelectedResidentQuittanceForPreview}
+              onPreviewDocument={setPreviewDocId}
+            />
           </>
         )}
         <footer className="mt-8 pt-4 pb-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-slate-500 border-t border-slate-200">
@@ -1575,119 +473,16 @@ const ResidentDashboard: React.FC = () => {
         </footer>
       </main>
 
+
       {/* Modal: Official Document Preview for Resident */}
-      {previewDocId && (() => {
-        const previewDoc = (activeBuilding?.documents || []).find((d) => d.id === previewDocId);
-        if (!previewDoc) return null;
-        const lowerName = (previewDoc.name || '').toLowerCase();
-        const isImg =
-          /\.(png|jpe?g|webp)$/i.test(lowerName) ||
-          Boolean(previewDoc.mimeType?.startsWith('image/')) ||
-          Boolean(previewDoc.url?.startsWith('data:image/'));
-        const hasInlineUrl = Boolean(
-          previewDoc.url && /^(\/api\/uploads\/|data:|blob:|https?:)/.test(previewDoc.url)
-        );
-        return (
-          <Modal
-            isOpen={!!previewDocId}
-            onClose={() => setPreviewDocId(null)}
-            maxWidthClass="max-w-3xl"
-            title={`${tr('Consultation Document Officiel', 'معاينة وثيقة رسمية')} — ${previewDoc.name}`}
-            footer={
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {previewDoc.url && previewDoc.url !== '#' && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (previewDoc.url.startsWith('#pv-ag:') && activeBuilding) {
-                        const targetAgId = previewDoc.url.slice('#pv-ag:'.length);
-                        const ags = await getAssembleesGeneralesForBuilding(activeBuilding.id);
-                        const found = ags.find((a) => a.id === targetAgId);
-                        if (found) {
-                          await generatePvAgPDF(found, activeBuilding, activeSyndic || undefined);
-                          return;
-                        }
-                      }
-                      if (previewDoc.url.startsWith('/api/uploads/')) {
-                        await openAuthenticatedUpload(previewDoc.url, previewDoc.name);
-                      } else {
-                        const link = document.createElement('a');
-                        link.href = previewDoc.url;
-                        link.download = previewDoc.name;
-                        link.target = '_blank';
-                        link.rel = 'noopener noreferrer';
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors"
-                  >
-                    {tr('Ouvrir / Télécharger le document', 'فتح / تحميل الوثيقة')}
-                  </button>
-                )}
-                <Button variant="secondary" onClick={() => setPreviewDocId(null)}>
-                  {tr('Fermer', 'إغلاق')}
-                </Button>
-              </div>
-            }
-          >
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs text-slate-700">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                <div>
-                  <div className="font-bold text-slate-900 text-sm">{previewDoc.name}</div>
-                  <div className="text-[11px] text-slate-500">
-                    {activeBuilding?.name} ·{' '}
-                    {tr(
-                      `Archive officielle certifiée par ${activeSyndic?.name}`,
-                      `أرشيف رسمي معتمد من طرف ${activeSyndic?.name}`
-                    )}
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded bg-teal-100 text-teal-800 font-mono font-bold text-[11px]">
-                  {tr(legal.citations.statuteShortFr, legal.citations.statuteShortAr)}
-                </span>
-              </div>
-              {hasInlineUrl && (
-                <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-                  {isImg ? (
-                    <img
-                      src={previewDoc.url}
-                      alt={previewDoc.name}
-                      className="max-h-[420px] w-full object-contain bg-slate-100"
-                    />
-                  ) : (
-                    <iframe
-                      src={previewDoc.url}
-                      title={previewDoc.name}
-                      className="w-full h-[420px] border-0"
-                    />
-                  )}
-                </div>
-              )}
-              <p className="leading-relaxed">
-                {tr(
-                  `Ce document fait partie intégrante du registre légal de la copropriété ${activeBuilding?.name} (${activeBuilding?.address}, ${activeBuilding?.city}). Il est mis à la disposition de l'ensemble des copropriétaires conformément aux dispositions de la ${legal.citations.statuteFullTitleFr}.`,
-                  `تعتبر هذه الوثيقة جزءاً لا يتجزأ من السجل القانوني للملكية المشتركة ${activeBuilding?.name} (${activeBuilding?.address}، ${activeBuilding?.city}). وهي موضوعة رهن إشارة جميع الملاك المشتركين طبقا لمقتضيات ${legal.citations.statuteFullTitleAr}.`
-                )}
-              </p>
-              <div className="p-3 bg-white rounded-lg border border-slate-200 font-mono text-[11px] text-slate-600 space-y-1">
-                <div>
-                  • {tr('Syndic Gestionnaire :', 'السنديك المسير :')} {activeSyndic?.name}
-                </div>
-                <div>• ICE : {activeSyndic?.ice || tr('Non renseigné', 'غير محدد')}</div>
-                <div>
-                  •{' '}
-                  {tr(
-                    'Statut : Document vérifié et archivé numériquement',
-                    'الحالة : وثيقة محققة ومؤرشفة رقمياً'
-                  )}
-                </div>
-              </div>
-            </div>
-          </Modal>
-        );
-      })()}
+      {previewDocId && (
+        <ResidentDocumentPreviewModal
+          previewDocId={previewDocId}
+          activeBuilding={activeBuilding}
+          activeSyndic={activeSyndic}
+          onClose={() => setPreviewDocId(null)}
+        />
+      )}
 
       <ResidentPaymentModal
         isOpen={isProofModalOpen}
@@ -1706,220 +501,15 @@ const ResidentDashboard: React.FC = () => {
         }}
       />
 
-      {/* Modal: Add Maintenance Request */}
-      <Modal
+
+      <ResidentReportIncidentModal
         isOpen={isReportModalOpen}
+        activeBuilding={activeBuilding}
+        currentResident={currentResident}
+        currentApartment={currentApartment}
+        myApartments={myApartments}
+        userProfile={userProfile}
         onClose={() => setIsReportModalOpen(false)}
-        busy={reportMutation.isPending}
-        onSubmit={async () => {
-          if (!maintTitle.trim() || !maintDesc.trim()) throw new Error(tr('Le titre et la description sont obligatoires.', 'العنوان والوصف مطلوبان.'));
-          if (!activeBuilding || !currentResident) throw new Error(tr('Votre logement ne peut pas être identifié. Actualisez la page ou contactez votre syndic.', 'تعذر تحديد شقتك. حدّث الصفحة أو تواصل مع السنديك.'));
-          const chosenApt =
-            maintApartmentId !== 'common'
-              ? myApartments.find((a) => a.id === maintApartmentId)
-              : undefined;
-          await reportMutation.mutateAsync({
-            title: maintTitle.trim(),
-            description: maintDesc.trim(),
-            category: maintCategory,
-            priority: maintPriority,
-            apartmentId: maintApartmentId,
-            location:
-              maintLocation.trim() ||
-              (chosenApt ? `Lot ${chosenApt.number}` : tr('Parties communes', 'الأجزاء المشتركة')),
-            photos: maintPhotos,
-          });
-        }}
-        title={tr('Signaler un incident ou une réparation', 'التبليغ عن عطب أو طلب إصلاح')}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setIsReportModalOpen(false)}>
-              {tr('Annuler', 'إلغاء')}
-            </Button>
-            <Button type="submit" disabled={reportMutation.isPending}>
-              {reportMutation.isPending
-                ? tr('Envoi en cours...', 'جاري الإرسال...')
-                : tr('Envoyer au syndic', 'إرسال إلى السنديك')}
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr("Titre court de l'incident", 'عنوان مختصر للعطب')}
-            </label>
-            <input
-              type="text"
-              required
-              aria-label={tr("Titre court de l’incident", "عنوان مختصر للعطب")}
-              value={maintTitle}
-              onChange={(e) => setMaintTitle(e.target.value)}
-              placeholder={tr(
-                "Ex: Fuite d'eau palier / Panne éclairage...",
-                'مثال: تسرب مياه في البهو / عطب في الإنارة...'
-              )}
-              className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('Catégorie', 'التصنيف')}
-              </label>
-              <select
-                value={maintCategory}
-                onChange={(e) => setMaintCategory(e.target.value as any)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              >
-                <option value="plumbing">{tr('Plomberie', 'السباكة')}</option>
-                <option value="electrical">{tr('Électricité', 'الكهرباء')}</option>
-                <option value="elevator">{tr('Ascenseur', 'المصعد')}</option>
-                <option value="common_area">{tr('Parties Communes', 'الأجزاء المشتركة')}</option>
-                <option value="cleaning">{tr('Propreté / Hygiène', 'النظافة')}</option>
-                <option value="security">{tr('Sécurité & Accès', 'الأمن والولوج')}</option>
-                <option value="other">{tr('Autre', 'أخرى')}</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('Urgence', 'درجة الاستعجال')}
-              </label>
-              <select
-                value={maintPriority}
-                onChange={(e) => setMaintPriority(e.target.value as any)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              >
-                <option value="low">{tr('Normale', 'عادية')}</option>
-                <option value="medium">{tr('Moyenne', 'متوسطة')}</option>
-                <option value="high">{tr('Urgente', 'مستعجلة')}</option>
-                <option value="emergency">{tr('Urgence Critique', 'طوارئ قصوى')}</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr('Lot concerné / Parties communes', 'الشقة المعنية / الأجزاء المشتركة')}
-            </label>
-            <select
-              value={maintApartmentId}
-              onChange={(e) => setMaintApartmentId(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-            >
-              <option value="common">
-                {tr('Parties Communes (Hall, Escalier, Parking, Ascenseur...)', 'الأجزاء المشتركة (البهو، الدرج، المرآب، المصعد...)')}
-              </option>
-              {myApartments.map((apt) => (
-                <option key={apt.id} value={apt.id}>
-                  {tr(`Lot ${apt.number}`, `شقة ${apt.number}`)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr('Emplacement précis', 'الموقع الدقيق')}
-            </label>
-            <input
-              type="text"
-              value={maintLocation}
-              onChange={(e) => setMaintLocation(e.target.value)}
-              placeholder={tr(
-                'Ex: Couloir 2ème étage, Parking sous-sol...',
-                'مثال: ممر الطابق الثاني، مرآب السيارات...'
-              )}
-              className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr('Description détaillée', 'وصف مفصل للعطب')}
-            </label>
-            <textarea
-              rows={3}
-              required
-              maxLength={3000}
-              aria-label={tr("Description détaillée", "وصف مفصل للعطب")}
-              value={maintDesc}
-              onChange={(e) => setMaintDesc(e.target.value)}
-              placeholder={tr(
-                "Décrivez l'emplacement précis et la nature de la panne...",
-                'اذكروا المكان الدقيق وطبيعة العطب...'
-              )}
-              className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-            />
-          </div>
-
-          {/* Camera & Photo Attachment Section */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-200">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label className="block text-xs font-semibold text-slate-700">
-                📷 {tr("Photo de l'incident (Caméra ou Galerie)", 'صورة العطب (الكاميرا أو المعرض)')}
-              </label>
-              <input
-                ref={maintPhotoInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={handleMaintGallerySelect}
-              />
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setIsMaintCameraOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{tr('Prendre une photo', 'التقاط صورة بالكاميرا')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => maintPhotoInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>{tr('Choisir une image', 'اختيار صورة')}</span>
-                </button>
-              </div>
-            </div>
-
-            {maintPhotos.length > 0 && (
-              <div className="flex items-center gap-2 pt-1 flex-wrap">
-                {maintPhotos.map((photo, idx) => (
-                  <div
-                    key={idx}
-                    className="relative w-16 h-16 rounded-lg overflow-hidden border border-teal-400"
-                  >
-                    <img src={photo} alt="" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMaintPhotos((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="absolute top-0.5 end-0.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </Modal>
-
-      {/* Camera Live Capture Modal for Resident Overview Maintenance Report */}
-      <CameraCaptureModal
-        isOpen={isMaintCameraOpen}
-        onClose={() => setIsMaintCameraOpen(false)}
-        onCapture={(dataUrl) => {
-          setMaintPhotos((prev) => [...prev, dataUrl].slice(0, 5));
-        }}
       />
 
       {/* Lightbox for Resident Overview Maintenance Photos */}
@@ -1956,153 +546,22 @@ const ResidentDashboard: React.FC = () => {
         />
       )}
 
-      {/* Change Password Modal */}
-      <Modal
+
+      <ResidentPasswordModal
         isOpen={isPasswordModalOpen}
-        onSubmit={handlePasswordSubmit}
+        currentResident={currentResident}
+        userProfile={userProfile}
+        isOwnerResident={isOwnerResident}
+        changePassword={changePassword}
         onClose={() => setIsPasswordModalOpen(false)}
-        title={tr(
-          'Sécurité du compte & Mot de passe personnel',
-          'أمان الحساب وكلمة المرور الشخصية'
-        )}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setIsPasswordModalOpen(false)}>
-              {tr('Annuler', 'إلغاء')}
-            </Button>
-            <Button type="submit">
-              {tr('Enregistrer le mot de passe', 'حفظ كلمة المرور')}
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
-            <div>
-              {tr('Compte :', 'الحساب :')}{' '}
-              <strong>{currentResident?.name || userProfile?.displayName}</strong> (
-              {isOwnerResident ? tr('Copropriétaire', 'مالك مشترك') : tr('Locataire', 'مكتري')})
-            </div>
-            <div className="font-mono text-slate-500 mt-0.5">
-              {tr('Identifiant :', 'المعرف :')} {currentResident?.email || userProfile?.email}
-              {currentResident?.cin ? ` • CIN : ${currentResident.cin}` : ''}
-            </div>
-          </div>
+      />
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr(
-                'Nouveau mot de passe (min. 10 caractères)',
-                'كلمة المرور الجديدة (10 أحرف على الأقل)'
-              )}
-            </label>
-            <input
-              type="password"
-              required
-              minLength={10}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr('Confirmer le nouveau mot de passe', 'تأكيد كلمة المرور الجديدة')}
-            </label>
-            <input
-              type="password"
-              required
-              minLength={10}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
-            />
-          </div>
-
-          {passwordMsg && (
-            <div
-              className={`p-3 rounded-lg text-xs font-medium border ${
-                passwordMsg.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-700'
-              }`}
-            >
-              {passwordMsg.text}
-            </div>
-          )}
-        </div>
-      </Modal>
-
-      {/* Fixed Mobile Bottom Navigation Bar (< md) */}
-      <nav
-        aria-label={tr('Navigation mobile copropriétaire', 'تنقل الجوال للمالك المشترك')}
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-lg pb-safe"
-      >
-        <div className={`grid ${isOwnerResident ? 'grid-cols-5' : 'grid-cols-4'} h-16`}>
-          <button
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-              activeTab === 'overview' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <span className="text-base leading-none">🏠</span>
-            <span className="truncate max-w-[56px]">{t('residentPortal.mobileHome')}</span>
-          </button>
-
-          {isOwnerResident && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('voting')}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-                activeTab === 'voting' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              <span className="text-base leading-none">🗳️</span>
-              <span className="truncate max-w-[56px]">{t('residentPortal.mobileAg')}</span>
-              {unvotedResolutionsCount > 0 && (
-                <span className="absolute top-1.5 end-2.5 w-2 h-2 rounded-full bg-emerald-500"></span>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('maintenance')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-              activeTab === 'maintenance' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <span className="text-base leading-none">🔧</span>
-            <span className="truncate max-w-[56px]">{t('residentPortal.mobileMaintenance')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('chat')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-              activeTab === 'chat' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <span className="text-base leading-none">💬</span>
-            <span className="truncate max-w-[56px]">{t('residentPortal.mobileChat')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('providers')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-              activeTab === 'providers' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <span className="text-base leading-none">🛠️</span>
-            <span className="truncate max-w-[56px]">{tr('Services', 'الخدمات')}</span>
-          </button>
-        </div>
-      </nav>
+      <ResidentMobileNav
+        isOwnerResident={isOwnerResident}
+        activeTab={activeTab}
+        unvotedResolutionsCount={unvotedResolutionsCount}
+        onSelectTab={setActiveTab}
+      />
       {isHelpOpen && (
         <Suspense fallback={null}>
           <ResidentHelpDrawer
@@ -2125,4 +584,3 @@ const ResidentDashboard: React.FC = () => {
 };
 
 export default ResidentDashboard;
-

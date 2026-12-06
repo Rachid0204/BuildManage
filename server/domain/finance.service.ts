@@ -3,7 +3,10 @@ import type {
   CreateQuittanceCommand,
   PostIncomeCommand,
 } from '../../shared/domain/commands';
-import { syncBuildingFinancialBalances } from '../../shared/domain/balances';
+import {
+  computeBuildingFinancialBalances,
+  syncBuildingFinancialBalances,
+} from '../../shared/domain/balances';
 import { parseIsoBillingPeriod } from '../../shared/domain/billingPeriod';
 import {
   allocateBudgetInCentimes,
@@ -901,11 +904,16 @@ export function createFinanceService(context: DomainContext) {
           reserveRateOverride ?? getBuildingReserveRate(building),
         );
     building.financials.transactions ||= [];
+    const priorBalances = computeBuildingFinancialBalances(building);
+    let addedWorkingCents = 0;
+    let addedReserveCents = 0;
     for (const [fundType, value] of [
       ['courant', split.chargesCourantesAmount],
       ['reserve', split.reserveFundAmount],
     ] as const) {
       if (value === 0) continue;
+      if (fundType === 'reserve') addedReserveCents += centimes(value);
+      else addedWorkingCents += centimes(value);
       building.financials.transactions.unshift({
         ...txDetails,
         ...(split.reservePercentageUsed !== undefined
@@ -920,6 +928,17 @@ export function createFinanceService(context: DomainContext) {
         category: 'fees',
         fundType,
       });
+    }
+    if (
+      building.financials.openingWorkingBalance == null &&
+      building.financials.openingBalance == null
+    ) {
+      building.financials.balance =
+        (centimes(priorBalances.workingBalance) + addedWorkingCents) / 100;
+    }
+    if (building.financials.openingReserveBalance == null) {
+      building.financials.reserveFundBalance =
+        (centimes(priorBalances.reserveBalance) + addedReserveCents) / 100;
     }
     syncBuildingFinancialBalances(building);
     return split;
@@ -1521,6 +1540,16 @@ export function createFinanceService(context: DomainContext) {
           delete newTrx.overdraftOverrideReason;
         }
         bld.financials.transactions.unshift(newTrx);
+        if (targetFund === 'reserve') {
+          if (bld.financials.openingReserveBalance == null) {
+            bld.financials.reserveFundBalance = projectedCents / 100;
+          }
+        } else if (
+          bld.financials.openingWorkingBalance == null &&
+          bld.financials.openingBalance == null
+        ) {
+          bld.financials.balance = projectedCents / 100;
+        }
         // Separate operating fund vs mandatory reserve fund
         syncBuildingFinancialBalances(bld);
         setLocalItem(STORAGE_KEYS.SYNDICS, syndics);
@@ -1703,7 +1732,7 @@ export function createFinanceService(context: DomainContext) {
     );
     current.paymentIds = [...(current.paymentIds || []), paymentId];
     const receipts = getLocalItem<Quittance[]>(STORAGE_KEYS.QUITTANCES, []);
-    const allocationSplits = paymentAllocations.map((allocation) => {
+    const rawAllocationSplits = paymentAllocations.map((allocation) => {
       const charge = linked.find((c) => c.id === allocation.chargeId)!;
       const rate = resolveChargeReserveRate(building, charge);
       const chargeSplit = splitChargeReserveAndOperating(
@@ -1712,6 +1741,44 @@ export function createFinanceService(context: DomainContext) {
       );
       return { allocation, charge, rate, chargeSplit };
     });
+    const distinctRates = new Set(rawAllocationSplits.map((item) => item.rate));
+    const commonRate =
+      distinctRates.size === 1 ? [...distinctRates][0] : undefined;
+    const allocationSplits =
+      commonRate !== undefined && rawAllocationSplits.length > 0
+        ? (() => {
+            const invoiceSplit = splitChargeReserveAndOperating(
+              cents / 100,
+              commonRate,
+            );
+            const reserveTargetCents = centimes(invoiceSplit.reserveFundAmount);
+            const reserveMap =
+              reserveTargetCents > 0
+                ? allocateBudgetInCentimes(
+                    reserveTargetCents / 100,
+                    rawAllocationSplits.map((item) => ({
+                      id: item.allocation.chargeId,
+                      tantiemes: centimes(item.allocation.amount),
+                    })),
+                    cents,
+                  )
+                : new Map<string, number>();
+            return rawAllocationSplits.map((item) => {
+              const allocCents = centimes(item.allocation.amount);
+              const resCents = centimes(
+                reserveMap.get(item.allocation.chargeId) ?? 0,
+              );
+              return {
+                ...item,
+                chargeSplit: {
+                  chargesCourantesAmount: (allocCents - resCents) / 100,
+                  reserveFundAmount: resCents / 100,
+                  reservePercentageUsed: commonRate,
+                },
+              };
+            });
+          })()
+        : rawAllocationSplits;
     const totalCourantCents = allocationSplits.reduce(
       (sum, item) => sum + centimes(item.chargeSplit.chargesCourantesAmount),
       0,
@@ -1720,9 +1787,6 @@ export function createFinanceService(context: DomainContext) {
       (sum, item) => sum + centimes(item.chargeSplit.reserveFundAmount),
       0,
     );
-    const distinctRates = new Set(allocationSplits.map((item) => item.rate));
-    const commonRate =
-      distinctRates.size === 1 ? [...distinctRates][0] : undefined;
     postIncome(building, cents / 100, paymentId, {
       sourceInvoiceId: current.id,
       ...(dates
@@ -1846,7 +1910,6 @@ export function createFinanceService(context: DomainContext) {
 }
 
 import { z } from 'zod';
-import { computeBuildingFinancialBalances } from '../../shared/domain/balances';
 import type { SetOpeningBalancesCommand } from '../../shared/domain/commands';
 import type { State } from '../repository';
 import type { CommandDependencies } from './dependencies';

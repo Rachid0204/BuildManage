@@ -6,7 +6,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   removeItem: (key: string) => values.delete(key), clear: () => values.clear(),
   key: (i: number) => [...values.keys()][i] ?? null, get length() { return values.size; },
 } });
-const svc = await import('./fixtures/legacy/services');
+const svc = await import('./helpers/liveDomainHarness');
 const K = svc.STORAGE_KEYS;
 const read = <T>(key: string): T => JSON.parse(values.get(key)!);
 const write = (key: string, value: unknown) => values.set(key, JSON.stringify(value));
@@ -15,7 +15,7 @@ const building = () => read<Syndic[]>(K.SYNDICS)[0].buildings[0];
 const charges = () => read<Charge[]>(K.CHARGES);
 const charge = (id = 'charge', apartmentId = 'lot', residentId = 'owner'): Charge => ({
   id, syndicId: 'cabinet', buildingId: 'building', apartmentId, residentId, amount: 100, paidAmount: 0,
-  status: 'unpaid', period: '2026-10', createdAt: '2026-10-01', dueDate: '2026-11-05',
+  status: 'unpaid', period: '2026-10', createdAt: '2026-10-01', dueDate: '2099-11-05',
 });
 function reset() {
   values.clear();

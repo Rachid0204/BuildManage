@@ -55,7 +55,18 @@ export function transactionRecords(state: State) {
    return clone(state[key]);
   },
   write<T>(key: string, value: T, deletedId?: string): void {
-   if(deletedId && key === STORAGE_KEYS.SYNDICS && String(deletedId).startsWith('bld-')) { const ids=state.syndik_deleted_building_ids_v1 ??= []; if(!ids.includes(deletedId))ids.push(deletedId); }
+   const isRemainingBuilding =
+    Array.isArray(value) &&
+    value.some((s: any) => s?.buildings?.some((b: any) => b?.id === deletedId));
+   if (
+    deletedId &&
+    key === STORAGE_KEYS.SYNDICS &&
+    !String(deletedId).startsWith('apt-') &&
+    !isRemainingBuilding
+   ) {
+    const ids = (state.syndik_deleted_building_ids_v1 ??= []);
+    if (!ids.includes(deletedId)) ids.push(deletedId);
+   }
    state[key]=clone(stripPlaintextCredentialsForStorage(key,value));
   }
  };
