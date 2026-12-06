@@ -1,6 +1,7 @@
 import express from 'express';
 import { projectAssemblyForRole } from './server/assemblyPrivacy';
 import { DependencyError } from './server/dependencyErrors';
+import { getCanonicalAccounts } from './server/domain/accounts';
 import { registerIdentityRoutes } from './server/identity';
 import {
   assertIdentityReady,
@@ -15,6 +16,7 @@ import { ProductionConfigError, validateProductionEnvironment } from './server/p
 import { createApiCorsMiddleware } from './server/corsPolicy';
 import { deliverPushOutbox } from './server/pushNotifications';
 import { registerLiveUpdates } from './server/realtime';
+import { resolveScopedRevision } from './server/tenantPartition';
 import {
   createAdmissionStore,
   registrationAdmission,
@@ -200,14 +202,11 @@ function lookupCandidateProfilesInStore(
     return Boolean(rec && (rec.archivedAt || rec.active === false));
   };
 
-  const regUsers: any[] = Array.isArray(store.syndik_prod_registered_users_v1)
-    ? store.syndik_prod_registered_users_v1
-    : [];
-  for (const u of regUsers) {
-    if (u?.disabled) continue;
-    if (u?.uid === uid || u?.profile?.uid === uid) {
-      const p = u.profile || u;
-      const role = p.role || u.role || "syndic";
+  for (const u of getCanonicalAccounts(store)) {
+    if (u.disabled) continue;
+    if (u.uid === uid || u.profile?.uid === uid) {
+      const p = u.profile;
+      const role = p.role || "syndic";
       if (role === "provider" && isProviderInactive(p.prestataireId)) continue;
       candidates.push({
         uid: p.uid || u.uid,
@@ -1007,6 +1006,23 @@ async function startServer() {
     const caller = verifyServerSessionToken(credential.token);
     return caller?.email || caller?.uid;
   }));
+  const TENANT_SCOPED_PATHS = new Set([
+    "/api/shared-state",
+    "/api/commands",
+    "/api/operations/status",
+    "/api/ag/vote",
+    "/api/reports",
+    "/api/archives",
+  ]);
+  const resolveTokenSyndicId = (req: express.Request): string | undefined => {
+    const credential = extractRequestCredential(req);
+    if (!credential?.token || !credential.token.startsWith("syndik-srv1.")) {
+      return undefined;
+    }
+    const caller = verifyServerSessionToken(credential.token);
+    if (!caller || caller.role === "admin" || !caller.syndicId) return undefined;
+    return caller.syndicId;
+  };
   const finalizeIdentityResponse: Parameters<typeof identityTransaction>[4] = (response, results, state, intent) => {
     const payload = response.payload;
     const actor = intent.actorUid && lookupCandidateProfilesInStore(state, intent.actorUid)[0];
@@ -1024,7 +1040,23 @@ async function startServer() {
       const actor = lookupCandidateProfilesInStore(state, intent.actorUid)[0];
       payload.store = actor ? filterStoreForCaller(state, actor as AuthCallerContext) : {};
     }
-    if (payload && 'revision' in payload) payload.revision = (state.__revision || 0) + 1;
+    if (payload?.delta && typeof payload.delta === 'object' && intent.actorUid) {
+      const actor = lookupCandidateProfilesInStore(state, intent.actorUid)[0];
+      if (actor) {
+        const freshScoped = filterStoreForCaller(state, actor as AuthCallerContext);
+        const refreshedDelta: Record<string, unknown> = {};
+        for (const k of Object.keys(payload.delta)) {
+          if (k in freshScoped) refreshedDelta[k] = freshScoped[k];
+        }
+        payload.delta = refreshedDelta;
+      }
+    }
+    if (payload && 'revision' in payload) {
+      payload.revision =
+        intent.actorRole && intent.actorRole !== 'admin' && intent.actorSyndicId
+          ? resolveScopedRevision(state, intent.actorSyndicId)
+          : (state.__revision || 0) + 1;
+    }
   };
   const PUBLIC_WRAPPED_PATHS = new Set([
     "/api/ready",
@@ -1066,9 +1098,12 @@ async function startServer() {
         format = "json",
         requestState: any,
         identityFinalized = false;
+      const hintSyndicId = TENANT_SCOPED_PATHS.has(req.path) ? resolveTokenSyndicId(req) : undefined;
+      const txOptions = hintSyndicId ? { syndicId: hintSyndicId } : undefined;
       try {
         const handle = async (state?: any) => {
           res.locals.afterCommit = undefined;
+          res.locals.callerSyndicId = undefined;
           requestState = state;
           res.locals.transactionState = state;
           res.statusCode = 200;
@@ -1090,8 +1125,16 @@ async function startServer() {
         };
         if (transactional && ['/api/auth/register', '/api/auth/login', '/api/auth/change-password',
             '/api/auth/recovery/request', '/api/auth/logout', '/api/commands'].includes(req.path)) {
+          const fingerprintBody =
+            req.path === '/api/commands' &&
+            req.body &&
+            typeof req.body === 'object' &&
+            !Array.isArray(req.body) &&
+            'baseRevision' in req.body
+              ? (({ baseRevision: _omittedBase, ...rest }) => rest)(req.body)
+              : req.body;
           const response = await identityTransaction(repository,
-            identityRequestFingerprint(req.path, canonicalAuthFingerprintInput(req), req.body),
+            identityRequestFingerprint(req.path, canonicalAuthFingerprintInput(req), fingerprintBody),
             async state => { await handle(state); return { payload, status: res.statusCode, format }; },
             executeFirebaseMutation, finalizeIdentityResponse, async (state, intent) => {
               if (['/api/auth/register', '/api/auth/login', '/api/auth/recovery/request'].includes(req.path)) return;
@@ -1116,11 +1159,11 @@ async function startServer() {
               if (!actor || actor.role !== intent.actorRole || actor.syndicId !== intent.actorSyndicId ||
                   identityAccounts(state).some(a => accountUid(a) === uid && a.disabled))
                 throw new OperationError('Accès à cette modification interdit.', 403);
-            });
+            }, txOptions);
           payload = response.payload; format = response.format; res.statusCode = response.status;
           identityFinalized = Boolean(response.identityFinalized);
         }
-        else if (transactional) await repository.transaction(handle);
+        else if (transactional) await repository.transaction(handle, txOptions);
         else await handle();
         if (res.statusCode < 400 && res.locals.afterCommit) {
           try { await res.locals.afterCommit(); }
@@ -1131,8 +1174,9 @@ async function startServer() {
             else { res.status(error.status || 503); payload = { error: error.message || 'Envoi impossible.', requestId }; }
           }
         }
-        if (!identityFinalized && requestState && payload && typeof payload === "object" && "revision" in payload)
-          payload.revision = requestState.__revision;
+        if (!identityFinalized && requestState && payload && typeof payload === "object" && "revision" in payload) {
+          payload.revision = resolveScopedRevision(requestState, res.locals.callerSyndicId);
+        }
         if (payload?.token) {
           setSessionCookie(res, payload.token);
           if (shouldOmitJsonSessionToken(req)) {
@@ -1198,7 +1242,10 @@ async function startServer() {
         if (req.path === "/api/jobs/outbox") {
           await deliverPushOutbox(repository, 25).catch(logPushFailure);
         } else {
-          void deliverPushOutbox(repository, 10).catch(logPushFailure);
+          const pushScope = res.locals.callerSyndicId
+            ? { syndicId: res.locals.callerSyndicId }
+            : undefined;
+          void deliverPushOutbox(repository, 10, undefined, pushScope).catch(logPushFailure);
         }
       }
       if (format === "send") send(payload);
@@ -1222,6 +1269,7 @@ async function startServer() {
       return caller;
     },
     hasValidCallerCredential,
+    resolveTokenSyndicId,
   );
   app.use("/api", (_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");

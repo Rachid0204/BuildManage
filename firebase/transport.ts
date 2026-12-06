@@ -106,6 +106,32 @@ function cacheServerStore(store: Record<string, unknown>) {
   }
 }
 
+function cacheServerDelta(
+  delta: Record<string, unknown>,
+  deletedKeys?: string[],
+): string[] {
+  const touched: string[] = [];
+  for (const [key, value] of Object.entries(delta)) {
+    const next =
+      value === undefined || value === null
+        ? null
+        : JSON.stringify(sanitizeSnapshot(value));
+    if (engineStorage.getItem(key) === next) continue;
+    if (next === null) engineStorage.removeItem(key);
+    else engineStorage.setItem(key, next);
+    notifyStateUpdated(key, false);
+    touched.push(key);
+  }
+  for (const key of deletedKeys || []) {
+    if (engineStorage.getItem(key) !== null) {
+      engineStorage.removeItem(key);
+      notifyStateUpdated(key, false);
+      touched.push(key);
+    }
+  }
+  return touched;
+}
+
 export class SyncHttpError extends Error {
   constructor(
     message: string,
@@ -582,6 +608,36 @@ function applyCommandResult(data: WireResponse, operation: string) {
       lastKnownServerRevision = data.revision;
     lastSyncTimestampMs = Date.now();
     cacheServerStore(data.store);
+    notifySyncSucceeded();
+    for (const key of Object.values(STORAGE_KEYS)) notifyStateUpdated(key);
+    notifyOperation({ operation });
+    return;
+  }
+  if (data.delta) {
+    const canAdvanceDirectly =
+      lastKnownServerRevision > 0 &&
+      typeof data.baseRevision === 'number' &&
+      data.baseRevision === lastKnownServerRevision &&
+      typeof data.revision === 'number' &&
+      data.revision >= lastKnownServerRevision;
+    const missedSiblingRevision =
+      lastKnownServerRevision > 0 &&
+      typeof data.baseRevision === 'number' &&
+      data.baseRevision > lastKnownServerRevision;
+    const touchedKeys = cacheServerDelta(data.delta, data.deletedKeys);
+    if (canAdvanceDirectly) {
+      lastKnownServerRevision = data.revision!;
+      lastSyncTimestampMs = Date.now();
+    }
+    notifySyncSucceeded();
+    for (const key of touchedKeys.length > 0 ? touchedKeys : Object.keys(data.delta)) {
+      notifyStateUpdated(key);
+    }
+    notifyOperation({ operation });
+    if (missedSiblingRevision) {
+      void syncAllSharedStateFromServer(true).catch(() => {});
+    }
+    return;
   }
   notifySyncSucceeded();
   for (const key of Object.values(STORAGE_KEYS)) notifyStateUpdated(key);

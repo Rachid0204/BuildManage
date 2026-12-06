@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { isDeepStrictEqual } from "node:util";
 import type express from "express";
 import { z } from "zod";
 import { resolveLegalFramework } from "../../shared/legalFramework";
@@ -31,6 +32,7 @@ import { operationActorScope, readOperationStatus } from "../operationStatus";
 import { verifyPassword } from "../passwords";
 import { buildingReport } from "../reports";
 import type { StateRepository } from "../repository";
+import { resolveScopedRevision } from "../tenantPartition";
 import type { AssembleeGenerale, Building } from "../../types";
 import { applyResidentVote } from "../../utils/agVoting";
 import type {
@@ -42,6 +44,10 @@ import type {
   WrapFn,
   WrappedApi,
 } from "./types";
+
+function callerScopedSyndicId(caller: AuthCallerContext): string | undefined {
+  return caller.role !== "admin" && caller.syndicId ? caller.syndicId : undefined;
+}
 
 export interface StateAndVoteRoutesDeps {
   api: WrappedApi;
@@ -105,6 +111,8 @@ export function registerStateAndVoteRoutes(
     if (!caller)
       return res.status(401).json({ error: "Authentification requise." });
     assertOnboarded(caller, sharedStore);
+    const scopedSyndicId = callerScopedSyndicId(caller);
+    res.locals.callerSyndicId = scopedSyndicId;
     const parsedBody = CastVoteBodySchema.safeParse(req.body);
     if (!parsedBody.success)
       return res.status(400).json({ error: "Paramètres de vote invalides." });
@@ -177,7 +185,7 @@ export function registerStateAndVoteRoutes(
           caller.role,
           caller.role === "resident" ? scope.callerResId : undefined,
         ),
-        revision: sharedStore.__revision,
+        revision: resolveScopedRevision(sharedStore, scopedSyndicId),
       });
     } catch (error) {
       return res
@@ -197,7 +205,9 @@ export function registerStateAndVoteRoutes(
         .json({ ok: false, error: "Unauthorized: authentication required" });
     }
     assertOnboarded(caller, sharedStore);
-    const currentRevision = Number(sharedStore.__revision) || 0;
+    const scopedSyndicId = callerScopedSyndicId(caller);
+    res.locals.callerSyndicId = scopedSyndicId;
+    const currentRevision = resolveScopedRevision(sharedStore, scopedSyndicId);
     const etag = `"rev-${currentRevision}-${caller.uid}"`;
     res.setHeader("ETag", etag);
 
@@ -243,6 +253,8 @@ export function registerCommandRoutes(
     const caller = await extractAndVerifyCaller(req, sharedStore);
     if (!caller)
       return res.status(401).json({ error: "Authentification requise." });
+    const scopedSyndicId = callerScopedSyndicId(caller);
+    res.locals.callerSyndicId = scopedSyndicId;
     const result = readOperationStatus(
       sharedStore,
       caller,
@@ -254,7 +266,7 @@ export function registerCommandRoutes(
       ...(result.status === "completed"
         ? {
             store: filterStoreForCaller(sharedStore, caller),
-            revision: sharedStore.__revision || 0,
+            revision: resolveScopedRevision(sharedStore, scopedSyndicId),
           }
         : {}),
     });
@@ -263,6 +275,8 @@ export function registerCommandRoutes(
     const caller = await extractAndVerifyCaller(req, sharedStore);
     if (!caller)
       return res.status(401).json({ error: "Authentification requise." });
+    const scopedSyndicId = callerScopedSyndicId(caller);
+    res.locals.callerSyndicId = scopedSyndicId;
     const command = CommandIdentitySchema.safeParse(req.body as unknown);
     if (!command.success)
       return res.status(400).json({ error: "Opération invalide." });
@@ -284,6 +298,19 @@ export function registerCommandRoutes(
           sharedStore,
           receipts[key].identityMutationId,
         );
+      const currentScoped = filterStoreForCaller(sharedStore, caller);
+      const replayDelta: Record<string, unknown> = Array.isArray(
+        receipts[key].changedKeys,
+      )
+        ? Object.fromEntries(
+            receipts[key].changedKeys
+              .filter((k: string) => k in currentScoped)
+              .map((k: string) => [k, currentScoped[k]]),
+          )
+        : currentScoped;
+      const replayDeleted: string[] = Array.isArray(receipts[key].deletedKeys)
+        ? receipts[key].deletedKeys
+        : [];
       return res.json({
         ok: true,
         ...JSON.parse(
@@ -291,13 +318,16 @@ export function registerCommandRoutes(
             ? decrypt(receipts[key].encryptedResponse)
             : receipts[key].responseJson,
         ),
-        store: filterStoreForCaller(sharedStore, caller),
-        revision: sharedStore.__revision || 0,
+        delta: replayDelta,
+        ...(replayDeleted.length > 0 ? { deletedKeys: replayDeleted } : {}),
+        revision: resolveScopedRevision(sharedStore, scopedSyndicId),
       });
     }
     assertFreshOperationId(sharedStore, operationId);
     if (!CommandEnvelopeSchema.safeParse(command.data).success)
       return res.status(400).json({ error: "Opération invalide." });
+    const revisionBefore = resolveScopedRevision(sharedStore, scopedSyndicId);
+    const scopedBefore = filterStoreForCaller(sharedStore, caller);
     const firebaseBefore = new Map(
       identityAccounts(sharedStore)
         .filter((a) => a.firebaseUid)
@@ -376,19 +406,37 @@ export function registerCommandRoutes(
       delete provider.invitationCode;
       delete provider.invitationToken;
     }
+    const scopedAfter = filterStoreForCaller(sharedStore, caller);
+    const delta: Record<string, unknown> = {};
+    const deletedKeys: string[] = [];
+    for (const [k, nextVal] of Object.entries(scopedAfter)) {
+      if (!(k in scopedBefore) || !isDeepStrictEqual(scopedBefore[k], nextVal)) {
+        delta[k] = nextVal;
+      }
+    }
+    for (const k of Object.keys(scopedBefore)) {
+      if (!(k in scopedAfter)) {
+        deletedKeys.push(k);
+      }
+    }
+    const changedKeys = Object.keys(delta);
     receipts[key] = {
       operation,
       actorScope: operationActorScope(caller),
       fingerprint,
       identityMutationId: pendingIdentityPlanId(),
       encryptedResponse: encrypt(responseJson),
+      changedKeys,
+      ...(deletedKeys.length > 0 ? { deletedKeys } : {}),
       createdAt: new Date().toISOString(),
     };
     return res.json({
       ok: true,
       ...JSON.parse(responseJson),
-      store: filterStoreForCaller(sharedStore, caller),
-      revision: sharedStore.__revision || 0,
+      delta,
+      ...(deletedKeys.length > 0 ? { deletedKeys } : {}),
+      baseRevision: revisionBefore,
+      revision: resolveScopedRevision(sharedStore, scopedSyndicId),
     });
   });
 }
