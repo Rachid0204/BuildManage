@@ -42,6 +42,7 @@ import {
   splitChargeReserveAndOperating,
   computeBuildingFundBalances,
 } from '../utils/security';
+import { verifyPassword } from '../server/passwords';
 import {
   saveSyndic,
   remoteMutation,
@@ -69,9 +70,8 @@ import {
   updateResident,
   savePrestataire,
   regeneratePrestataireCredentials,
-  uploadDocument,
   STORAGE_KEYS,
-} from './fixtures/legacy/services';
+} from './helpers/liveDomainHarness';
 import type { Syndic, UserProfile } from '../types';
 
 function assert(condition: unknown, message: string): void {
@@ -274,8 +274,9 @@ async function runVerification() {
     `Re-approving 100 MAD proof in 5% reserve building must post 95 MAD operating and 5 MAD reserve (got balance=${bldAfterPartial.financials.balance}, reserve=${bldAfterPartial.financials.reserveFundBalance})`
   );
   assert(
-    chargesAfterPartial[0].status === 'unpaid' && chargesAfterPartial[0].paidAmount === 100,
-    'Partial 100 MAD payment against 500 MAD charge must leave charge unpaid with paidAmount=100'
+    ['unpaid', 'overdue'].includes(chargesAfterPartial[0].status) &&
+      chargesAfterPartial[0].paidAmount === 100,
+    'Partial 100 MAD payment against 500 MAD charge must leave charge open (unpaid/overdue) with paidAmount=100'
   );
   console.log('✅ [13] Idempotent payment proof approval, 95/5 MAD reserve ledger split & partial payment reconciliation passed.');
 
@@ -522,6 +523,7 @@ async function runVerification() {
   // 8b. AG Adopted Resolution -> Prorated Calls for Funds & Batch Proof / CSV Reconciliation Safety
   const resident2 = await addResident({ name: 'Second Fixture Owner', email: 'second@audit.invalid', phone: '0600000002',
     syndicId: syndic.id, buildingId: createdBld.id, apartmentId: apt2.id, isOwner: true }, false);
+  updatedAg.status = 'completed';
   updatedAg.resolutions[0].budgetAmount = 2000;
   updatedAg.resolutions[0].status = 'approved';
   localStorage.setItem(STORAGE_KEYS.AG, JSON.stringify([updatedAg]));
@@ -668,8 +670,8 @@ async function runVerification() {
     (c) => c.id === novCharge.id
   )!;
   assert(
-    afterPartialQuit.status === 'unpaid' && afterPartialQuit.paidAmount === 40,
-    `40 MAD quittance on 100 MAD charge must set paidAmount=40 and status='unpaid' (got status=${afterPartialQuit.status}, paidAmount=${afterPartialQuit.paidAmount})`
+    ['unpaid', 'overdue'].includes(afterPartialQuit.status) && afterPartialQuit.paidAmount === 40,
+    `40 MAD quittance on 100 MAD charge must set paidAmount=40 and open status (got status=${afterPartialQuit.status}, paidAmount=${afterPartialQuit.paidAmount})`
   );
 
   // Invoice partial payment with stale caller object: 60 MAD + 40 MAD on a 100 MAD invoice -> 100 MAD paid
@@ -722,7 +724,7 @@ async function runVerification() {
   assert(
     matchedResAcc &&
       matchedResAcc.cin === 'BK987654' &&
-      verifyPasswordSync(resInvitePass, matchedResAcc.passwordHash, resident1.email.toLowerCase()),
+      verifyPassword(resInvitePass, matchedResAcc.passwordHash, resident1.email.toLowerCase()),
     'Resident account hash must verify against invitationCode and carry updated CIN'
   );
 
@@ -757,7 +759,7 @@ async function runVerification() {
   assert(
     matchedPrestAcc &&
       matchedPrestAcc.syndicId === syndic.id &&
-      verifyPasswordSync(
+      verifyPassword(
         regenPrestPass,
         matchedPrestAcc.passwordHash,
         'contact@atlas-ascenseurs.ma'

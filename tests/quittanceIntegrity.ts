@@ -16,7 +16,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   setItem: (key: string, value: string) => values.set(key, String(value)),
   removeItem: (key: string) => values.delete(key),
 } });
-const svc = await import('./fixtures/legacy/services');
+const svc = await import('./helpers/liveDomainHarness');
 const K = svc.STORAGE_KEYS;
 const read = (key: string): any => JSON.parse(values.get(key) || '[]');
 const write = (key: string, value: unknown) => values.set(key, JSON.stringify(value));

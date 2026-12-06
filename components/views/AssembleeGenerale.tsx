@@ -1,20 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Building, AssembleeGenerale, Syndic, AGResolution, AGVoteCast } from '../../types';
+import type { Building, Syndic, AGResolution } from '../../types';
 import Card from '../common/Card';
 import Button from '../common/Button';
-import Modal from '../common/Modal';
 import { useI18n } from '../../hooks/useI18n';
 import { useLegalFramework } from '../../hooks/useLegalFramework';
-import { getActiveLegalFramework } from '../../shared/legalFramework';
 import { AGIcon, PlusIcon, DocumentsIcon, WhatsAppIcon, PencilIcon } from '../icons/IconComponents';
 import {
   getAssembleesGeneralesForBuilding,
   saveAssembleeGenerale,
-  createAssembleeGenerale,
   updateAGAttendee,
-  castResidentAGVote,
-  recordAGShowOfHands,
   toggleAGVoting,
   generateChargesFromAGResolution,
 } from '../../firebase/services';
@@ -27,135 +22,18 @@ import {
   normalizeMoroccanWhatsAppNumber,
   openWhatsAppChat,
 } from '../../utils/whatsapp';
+import { formatMajorityLabel, getResolutionBallots, type AgVotingLot } from './ag/agHelpers';
+import ResolutionBudgetEditor from './ag/ResolutionBudgetEditor';
+import AgCreateModal from './ag/AgCreateModal';
+import AgRecordVoteModal from './ag/AgRecordVoteModal';
+import AgVotersModal from './ag/AgVotersModal';
+import AgProxyModal from './ag/AgProxyModal';
+import AgBureauModal from './ag/AgBureauModal';
+import AgShowOfHandsModal from './ag/AgShowOfHandsModal';
 
 interface AssembleeGeneraleProps {
   building: Building;
   syndic?: Syndic;
-}
-
-function getResolutionBallots(res: AGResolution): AGVoteCast[] {
-  return res.voterChoices ?? res.voters ?? [];
-}
-
-function formatMajorityLabel(
-  majorityType: AGResolution['majorityType'],
-  totalTantiemes: number,
-  tr: (fr: string, ar: string) => string
-): string {
-  const total = totalTantiemes || 1000;
-  const absThreshold = canonicalQuorum(total);
-  const threeQuartersThreshold = Math.ceil(total * 0.75);
-  const { citations } = getActiveLegalFramework();
-  switch (majorityType) {
-    case 'simple':
-    case 'simple_24':
-      return tr(`Majorité simple (${citations.agMajoritySimpleRefFr}) · Pour > Contre`, `الأغلبية البسيطة (${citations.agMajoritySimpleRefAr}) · نعم > لا`);
-    case 'absolute':
-    case 'absolue_25':
-      return tr(
-        `Majorité absolue (${citations.agMajorityAbsoluteRefFr}) · min. ${absThreshold} / ${total} tantièmes`,
-        `الأغلبية المطلقة (${citations.agMajorityAbsoluteRefAr}) · ${absThreshold} / ${total} جزء على الأقل`
-      );
-    case 'three_quarters':
-    case 'trois_quarts_26':
-      return tr(
-        `Majorité 3/4 (${citations.agMajorityThreeQuartersRefFr}) · min. ${threeQuartersThreshold} / ${total} tantièmes`,
-        `أغلبية 3/4 (${citations.agMajorityThreeQuartersRefAr}) · ${threeQuartersThreshold} / ${total} جزء على الأقل`
-      );
-    case 'unanimity':
-    case 'unanimite':
-      return tr(
-        `Unanimité (${citations.agMajorityUnanimityRefFr}) · ${total} / ${total} tantièmes`,
-        `الإجماع (${citations.agMajorityUnanimityRefAr}) · ${total} / ${total} جزء`
-      );
-    default:
-      return tr(`Majorité simple (${citations.agMajoritySimpleRefFr}) · Pour > Contre`, `الأغلبية البسيطة (${citations.agMajoritySimpleRefAr}) · نعم > لا`);
-  }
-}
-
-function ResolutionBudgetEditor({ resolution, onSave }: {
-  resolution: AGResolution;
-  onSave: (
-    enabled: boolean,
-    budget?: number,
-    worksFundTarget?: AGResolution['worksFundTarget'],
-    budgetKind?: AGResolution['budgetKind'],
-    installmentsCount?: number,
-  ) => Promise<void>;
-}) {
-  const { tr } = useI18n();
-  const { showToast } = useToast();
-  const [enabled, setEnabled] = useState(resolution.generatesCharges === true || resolution.budgetAmount !== undefined);
-  const [budget, setBudget] = useState(String(resolution.budgetAmount ?? ''));
-  const [budgetKind, setBudgetKind] = useState<NonNullable<AGResolution['budgetKind']>>(
-    resolution.budgetKind ?? 'exceptional_works',
-  );
-  const [installmentsCount, setInstallmentsCount] = useState<number>(
-    resolution.installmentsCount ?? 1,
-  );
-  const [worksFundTarget, setWorksFundTarget] = useState<NonNullable<AGResolution['worksFundTarget']>>(
-    resolution.worksFundTarget ?? 'default'
-  );
-  const [saving, setSaving] = useState(false);
-  return <div className="text-xs space-y-2 border rounded p-2">
-    <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> {tr('Génère des appels de fonds (Budget / Travaux)', 'يُصدر طلبات مساهمة (ميزانية / أشغال)')}</label>
-    {enabled && (
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-1">
-          <span>{tr('Nature', 'الطبيعة')}</span>
-          <select
-            value={budgetKind}
-            onChange={(e) => setBudgetKind(e.target.value as NonNullable<AGResolution['budgetKind']>)}
-            className="border rounded p-1 bg-white"
-          >
-            <option value="exceptional_works">{tr('Travaux exceptionnels', 'أشغال استثنائية')}</option>
-            <option value="annual_operating">{tr('Budget annuel prévisionnel', 'الميزانية السنوية التوقعية')}</option>
-          </select>
-        </label>
-        <label>{tr('Budget voté (MAD)', 'الميزانية للتصويت (درهم)')}<input type="number" min="0.01" step="0.01" value={budget} onChange={e => setBudget(e.target.value)} className="border rounded p-1 mx-1.5 w-28" /></label>
-        <label className="inline-flex items-center gap-1">
-          <span>{tr('Échéances', 'الدفعات')}</span>
-          <select
-            value={installmentsCount}
-            onChange={(e) => setInstallmentsCount(Number(e.target.value) || 1)}
-            className="border rounded p-1 bg-white"
-          >
-            <option value={1}>1× ({tr('Unique', 'دفعة واحدة')})</option>
-            <option value={2}>2× ({tr('Semestriel', 'نصف سنوي')})</option>
-            <option value={4}>4× ({tr('Trimestriel', 'فصلي')})</option>
-            <option value={6}>6× ({tr('6 mensualités', '6 أشهر')})</option>
-            <option value={12}>12× ({tr('Mensuel', 'شهري')})</option>
-          </select>
-        </label>
-        <label className="inline-flex items-center gap-1.5">
-          <span>{tr('Affectation', 'التخصيص')}</span>
-          <select
-            value={worksFundTarget}
-            onChange={e => setWorksFundTarget(e.target.value as NonNullable<AGResolution['worksFundTarget']>)}
-            className="border rounded p-1 bg-white"
-          >
-            <option value="default">{tr('Taux de l’immeuble (défaut)', 'نسبة العمارة (افتراضي)')}</option>
-            <option value="courant">{tr('Compte Courant (100%)', 'الحساب الجاري (100%)')}</option>
-            <option value="reserve">{tr('Fonds de Réserve (100%)', 'صندوق الاحتياط (100%)')}</option>
-          </select>
-        </label>
-      </div>
-    )}
-    <Button disabled={saving || (enabled && (!Number.isFinite(Number(budget)) || Number(budget) <= 0))} onClick={async () => {
-      setSaving(true);
-      try {
-        await onSave(
-          enabled,
-          enabled ? Number(budget) : undefined,
-          enabled ? worksFundTarget : undefined,
-          enabled ? budgetKind : undefined,
-          enabled ? installmentsCount : undefined,
-        );
-      }
-      catch (error: any) { showToast(error.message, 'error'); }
-      finally { setSaving(false); }
-    }}>{tr('Enregistrer le budget avant vote', 'حفظ الميزانية قبل التصويت')}</Button>
-  </div>;
 }
 
 const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syndic }) => {
@@ -165,44 +43,17 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
   const queryClient = useQueryClient();
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newType, setNewType] = useState<'AGO' | 'AGE'>('AGO');
-  const [newConvocationNumber, setNewConvocationNumber] = useState<1 | 2>(1);
-  const [newDate, setNewDate] = useState(new Date().toISOString().split('T')[0]);
-  const [newTime, setNewTime] = useState('18:30');
-  const [newLocation, setNewLocation] = useState(`Hall d'entrée - ${building.name}`);
-  const [agendaInput, setAgendaInput] = useState(
-    "1. Approbation du rapport moral et financier\n2. Quitus de gestion au Syndic\n3. Vote du budget prévisionnel de l'exercice\n4. Constitution du Fonds de réserve pour travaux\n5. Travaux d'étanchéité de la toiture-terrasse"
-  );
-
-  const [newBudgets, setNewBudgets] = useState<Record<number, string>>({});
-  const [newBudgetKinds, setNewBudgetKinds] = useState<Record<number, NonNullable<AGResolution['budgetKind']>>>({});
-  const [newInstallmentsCounts, setNewInstallmentsCounts] = useState<Record<number, number>>({});
-  const [newWorksFundTargets, setNewWorksFundTargets] = useState<Record<number, NonNullable<AGResolution['worksFundTarget']>>>({});
-  const [newMajorityTypes, setNewMajorityTypes] = useState<Record<number, AGResolution['majorityType']>>({});
   const [issuingResolution, setIssuingResolution] = useState<string | null>(null);
   const [isClosing, setIsClosing] = useState(false);
 
-  // Bureau & PV Notes modal state
+  // Bureau & PV Notes modal
   const [isBureauModalOpen, setIsBureauModalOpen] = useState(false);
-  const [bureauPresident, setBureauPresident] = useState('');
-  const [bureauSecretary, setBureauSecretary] = useState('');
-  const [bureauScrutineer, setBureauScrutineer] = useState('');
-  const [bureauPvSummary, setBureauPvSummary] = useState('');
-  const [isSavingBureau, setIsSavingBureau] = useState(false);
 
-  // Show-of-hands (Vote à main levée) modal state
+  // Show-of-hands (Vote à main levée) modal
   const [showOfHandsResolution, setShowOfHandsResolution] = useState<AGResolution | null>(null);
-  const [showOfHandsExceptions, setShowOfHandsExceptions] = useState<Record<string, 'for' | 'against' | 'abstain'>>({});
-  const [isSubmittingShowOfHands, setIsSubmittingShowOfHands] = useState(false);
 
-  // In-session vote casting state (keyed per lot so multi-lot owners can vote per lot)
-  const [isRecordVoteModalOpen, setIsRecordVoteModalOpen] = useState(false);
+  // In-session vote casting modal (keyed per lot so multi-lot owners can vote per lot)
   const [selectedResolutionForVote, setSelectedResolutionForVote] = useState<AGResolution | null>(null);
-  const [selectedLotKeyForVote, setSelectedLotKeyForVote] = useState<string>('');
-  const [inSessionVoteChoice, setInSessionVoteChoice] = useState<'for' | 'against' | 'abstain'>('for');
-  const [inSessionVoteComment, setInSessionVoteComment] = useState('');
-  const [allowOverrideResidentVote, setAllowOverrideResidentVote] = useState(false);
 
   // Resolution filtering & voters expansion state
   const [resolutionFilter, setResolutionFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -227,25 +78,6 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
   const effectiveQuorumRequired = activeAG?.quorumRequired || canonicalQuorum(effectiveTotalTantiemes);
   const isSecondConvocation = activeAG?.convocationNumber === 2;
 
-  const saveAGMutation = useMutation({
-    mutationFn: createAssembleeGenerale,
-    onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ['ag', building.id] });
-      if (created?.id) setActiveSessionId(created.id);
-      setIsCreateModalOpen(false);
-      setNewTitle('');
-      setNewConvocationNumber(1);
-      setNewBudgets({});
-      setNewBudgetKinds({});
-      setNewInstallmentsCounts({});
-      setNewWorksFundTargets({});
-      setNewMajorityTypes({});
-    },
-    onError: (err: Error) => {
-      showToast(err.message || tr("Impossible de créer l'assemblée générale.", 'تعذر إنشاء الجمعية العامة.'), 'error');
-    },
-  });
-
   const attendeeMutation = useMutation({
     mutationFn: (data: { agId: string; residentId: string; status: 'present' | 'represented' | 'absent'; proxy?: string }) =>
       updateAGAttendee(data.agId, data.residentId, data.status, data.proxy),
@@ -266,49 +98,13 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
     },
   });
 
-  const castVoteMutation = useMutation({
-    mutationFn: (data: {
-      agId: string;
-      resolutionId: string;
-      residentId: string;
-      residentName: string;
-      apartmentId: string;
-      apartmentNumber: string;
-      tantiemes: number;
-      vote: 'for' | 'against' | 'abstain';
-      comment?: string;
-      allowOverrideResidentVote?: boolean;
-    }) =>
-      castResidentAGVote(
-        data.agId,
-        data.resolutionId,
-        data.residentId,
-        data.residentName,
-        data.apartmentId,
-        data.apartmentNumber,
-        data.tantiemes,
-        data.vote,
-        data.comment,
-        data.allowOverrideResidentVote
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ag', building.id] });
-      setIsRecordVoteModalOpen(false);
-      setInSessionVoteComment('');
-      setAllowOverrideResidentVote(false);
-    },
-    onError: (err: Error) => {
-      showToast(err.message || tr("Impossible d'enregistrer le vote.", 'تعذر تسجيل التصويت.'), 'error');
-    },
-  });
-
   const eligibleOwners = useMemo(
     () => building.residents.filter((res) => res.isOwner === true && !res.archivedAt),
     [building.residents]
   );
 
   // Per-lot eligible voters sourced from frozen votingSnapshot when open/closed, or from active attendees/building lots.
-  const votingLots = useMemo(() => {
+  const votingLots = useMemo((): AgVotingLot[] => {
     const attendees = activeAG?.attendees || [];
     if (activeAG?.votingSnapshot?.apartments?.length) {
       const snapshotResidents = activeAG.votingSnapshot.residents || [];
@@ -367,143 +163,6 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
 
   const handleOpenRecordVoteModal = (resolution: AGResolution) => {
     setSelectedResolutionForVote(resolution);
-    const defaultLot = votingLots.find((l) => l.attendanceStatus !== 'absent') || votingLots[0];
-    setSelectedLotKeyForVote(defaultLot?.lotKey || '');
-    setInSessionVoteChoice('for');
-    setInSessionVoteComment('');
-    setAllowOverrideResidentVote(false);
-    setIsRecordVoteModalOpen(true);
-  };
-
-  const selectedVoteLot = useMemo(
-    () => votingLots.find((l) => l.lotKey === selectedLotKeyForVote) || null,
-    [votingLots, selectedLotKeyForVote]
-  );
-
-  const selectedLotExistingVote = useMemo(() => {
-    if (!selectedResolutionForVote || !selectedVoteLot) return undefined;
-    return getResolutionBallots(selectedResolutionForVote).find((v) =>
-      v.apartmentId && selectedVoteLot.apartmentId
-        ? v.apartmentId === selectedVoteLot.apartmentId
-        : v.residentId === selectedVoteLot.residentId && v.apartmentNumber === selectedVoteLot.apartmentNumber
-    );
-  }, [selectedResolutionForVote, selectedVoteLot]);
-
-  const handleConfirmInSessionVote = async () => {
-    if (!activeAG || !selectedResolutionForVote || !selectedVoteLot) {
-      throw new Error(tr('Sélectionnez une résolution et un lot.', 'حدد قراراً ووحدة.'));
-    }
-    if (selectedVoteLot.attendanceStatus === 'absent') {
-      throw new Error(
-        tr(
-          'Ce copropriétaire est marqué absent. Veuillez d’abord enregistrer sa présence ou sa procuration sur la feuille de présence.',
-          'هذا المالك مسجل كغائب. يرجى أولاً تسجيل حضوره أو وكالته في ورقة الحضور.'
-        )
-      );
-    }
-    if (selectedLotExistingVote?.castByRole === 'resident' && !allowOverrideResidentVote) {
-      throw new Error(
-        tr(
-          'Cochez la confirmation pour remplacer un vote déjà exprimé par le copropriétaire.',
-          'يرجى تأكيد استبدال تصويت سابق صادر عن المالك المشترك.'
-        )
-      );
-    }
-
-    return castVoteMutation.mutateAsync({
-      agId: activeAG.id,
-      resolutionId: selectedResolutionForVote.id,
-      residentId: selectedVoteLot.residentId,
-      residentName: selectedVoteLot.residentName,
-      apartmentId: selectedVoteLot.apartmentId,
-      apartmentNumber: selectedVoteLot.apartmentNumber,
-      tantiemes: selectedVoteLot.tantiemes,
-      vote: inSessionVoteChoice,
-      comment: inSessionVoteComment.trim() || undefined,
-      allowOverrideResidentVote: selectedLotExistingVote?.castByRole === 'resident' ? allowOverrideResidentVote : undefined,
-    });
-  };
-
-  const handleCreateAG = async () => {
-    if (!newTitle.trim()) throw new Error(tr("Veuillez renseigner le titre de l'assemblée.", 'يرجى إدخال عنوان الجمعية العامة.'));
-    if (!newDate || !newTime || !newLocation.trim()) throw new Error(tr('La date, l’heure et le lieu sont obligatoires.', 'التاريخ والوقت والمكان مطلوبة.'));
-    if (!agendaInput.trim()) throw new Error(tr('Ajoutez au moins un point à l’ordre du jour.', 'أضف نقطة واحدة على الأقل لجدول الأعمال.'));
-
-    const ownerById = new Map(eligibleOwners.map((r) => [r.id, r]));
-    const initialAttendees = building.apartments
-      .filter((apt) => !apt.archivedAt && apt.ownerId && ownerById.has(apt.ownerId))
-      .map((apt) => {
-        const owner = ownerById.get(apt.ownerId!)!;
-        return {
-          residentId: owner.id,
-          residentName: owner.name,
-          apartmentId: apt.id,
-          apartmentNumber: apt.number,
-          tantiemes: apt.tantiemes || 0,
-          status: 'absent' as const,
-        };
-      });
-
-    const parsedAgenda = agendaInput
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    for (const budget of Object.values(newBudgets))
-      if (!Number.isFinite(Number(budget)) || Number(budget) <= 0)
-        throw new Error(tr('Définissez un budget positif pour chaque appel de fonds.', 'حدد ميزانية موجبة لكل طلب مساهمة.'));
-
-    const buildingTotalTantiemes = building.totalTantiemes || 1000;
-    const initialResolutions: AGResolution[] = parsedAgenda.map((item, idx) => ({
-      id: `res-${Date.now()}-${idx}`,
-      number: idx + 1,
-      title: item.replace(/^\d+[\.\-]\s*/, ''),
-      description: tr(
-        `Délibération et vote de l'assemblée concernant : ${item.replace(/^\d+[\.\-]\s*/, '')}`,
-        `مداولة وتصويت الجمعية العامة حول: ${item.replace(/^\d+[\.\-]\s*/, '')}`
-      ),
-      majorityType: newMajorityTypes[idx] ?? (idx === 4 ? 'absolute' : 'simple'),
-      ...(newBudgets[idx] !== undefined
-        ? {
-            generatesCharges: true,
-            budgetAmount: Number(newBudgets[idx]),
-            budgetKind: newBudgetKinds[idx] ?? 'exceptional_works',
-            installmentsCount: newInstallmentsCounts[idx] ?? 1,
-            ...(newWorksFundTargets[idx] && newWorksFundTargets[idx] !== 'default'
-              ? { worksFundTarget: newWorksFundTargets[idx] }
-              : {}),
-          }
-        : {}),
-      votesFor: 0,
-      votesAgainst: 0,
-      votesAbstain: 0,
-      status: 'pending',
-    }));
-
-    const newAG: AssembleeGenerale = {
-      id: `ag-${Date.now()}`,
-      buildingId: building.id,
-      syndicId: building.syndicId,
-      title: newTitle.trim(),
-      type: newType,
-      convocationNumber: newConvocationNumber,
-      date: newDate,
-      time: newTime,
-      location: newLocation.trim(),
-      status: 'planned',
-      isVotingOpen: false,
-      quorumRequired: canonicalQuorum(buildingTotalTantiemes),
-      totalTantiemes: buildingTotalTantiemes,
-      presentTantiemes: 0,
-      quorumReached: false,
-      agendaItems: parsedAgenda,
-      resolutions: initialResolutions,
-      attendees: initialAttendees,
-      presidentName: '',
-      secretaryName: syndic?.name || tr('Le Syndic', 'وكيل الاتحاد (السنديك)'),
-    };
-
-    return saveAGMutation.mutateAsync(newAG);
   };
 
   // Filter resolutions
@@ -638,10 +297,6 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
                 <button
                   type="button"
                   onClick={() => {
-                    setBureauPresident(activeAG.presidentName || '');
-                    setBureauSecretary(activeAG.secretaryName || syndic?.name || '');
-                    setBureauScrutineer(activeAG.scrutineerName || '');
-                    setBureauPvSummary(activeAG.pvSummary || '');
                     setIsBureauModalOpen(true);
                   }}
                   className="text-xs px-3 py-1.5 rounded-lg font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 flex items-center gap-1.5"
@@ -1203,7 +858,7 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
                               type="button"
                               variant="secondary"
                               onClick={() => {
-                                setShowOfHandsExceptions({});
+                                
                                 setShowOfHandsResolution(res);
                               }}
                               className="text-xs border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold px-3 py-1.5"
@@ -1252,785 +907,85 @@ const AssembleeGeneraleView: React.FC<AssembleeGeneraleProps> = ({ building, syn
       )}
 
       {/* Modal: Schedule New AG */}
-      <Modal
+      <AgCreateModal
         isOpen={isCreateModalOpen}
-        onSubmit={handleCreateAG}
-        busy={saveAGMutation.isPending}
+        building={building}
+        syndic={syndic}
+        eligibleOwners={eligibleOwners}
         onClose={() => setIsCreateModalOpen(false)}
-        title={tr('Planifier une Assemblée Générale', 'برمجة جمع عام')}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setIsCreateModalOpen(false)}>
-              {tr('Annuler', 'إلغاء')}
-            </Button>
-            <Button type="submit" disabled={saveAGMutation.isPending}>{tr("Créer & Convoquer l'AG", 'إنشاء واستدعاء الجمع العام')}</Button>
-          </div>
-        }
-      >
-        <div className="space-y-4 text-xs sm:text-sm">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr("Titre de l'Assemblée", 'عنوان الجمع العام')}
-            </label>
-            <input
-              type="text"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder={tr('Ex: Assemblée Générale Ordinaire Annuelle (AGO 2026)', 'مثال: الجمع العام العادي السنوي 2026')}
-              className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-1 focus:ring-teal-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">{tr('Type de réunion', 'نوع الاجتماع')}</label>
-              <select
-                value={newType}
-                onChange={(e) => setNewType(e.target.value as 'AGO' | 'AGE')}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              >
-                <option value="AGO">{tr('Ordinaire (AGO - Bilan annuel & budget)', 'عادي (AGO - الحصيلة والميزانية السنوية)')}</option>
-                <option value="AGE">{tr('Extraordinaire (AGE - Travaux urgents)', 'استثنائي (AGE - أشغال مستعجلة)')}</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">{tr('Numéro de convocation', 'رقم الدعوة')}</label>
-              <select
-                value={newConvocationNumber}
-                onChange={(e) => setNewConvocationNumber(Number(e.target.value) === 2 ? 2 : 1)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              >
-                <option value={1}>{tr('1ère convocation (Quorum > 50% requis)', 'الدعوة الأولى (نصاب > 50% مطلوب)')}</option>
-                <option value={2}>{tr('2ème convocation (Sans quorum · Art. 18)', 'الدعوة الثانية (بدون نصاب · المادة 18)')}</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">{tr('Date', 'التاريخ')}</label>
-              <input
-                type="date"
-                value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">{tr('Heure de début', 'ساعة البداية')}</label>
-              <input
-                type="time"
-                value={newTime}
-                onChange={(e) => setNewTime(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">{tr('Lieu', 'المكان')}</label>
-              <input
-                type="text"
-                value={newLocation}
-                onChange={(e) => setNewLocation(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {tr('Ordre du Jour & Résolutions (Une résolution par ligne)', 'جدول الأعمال والقرارات (قرار واحد في كل سطر)')}
-            </label>
-            <textarea
-              rows={5}
-              value={agendaInput}
-              onChange={(e) => {
-                setAgendaInput(e.target.value);
-                setNewBudgets({});
-                setNewBudgetKinds({});
-                setNewInstallmentsCounts({});
-                setNewWorksFundTargets({});
-                setNewMajorityTypes({});
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded text-xs font-mono"
-            />
-          </div>
-          {agendaInput.split('\n').map(line => line.trim()).filter(Boolean).map((line, index) => (
-            <div key={index} className="border rounded p-2 text-xs space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={newBudgets[index] !== undefined}
-                    onChange={e => setNewBudgets(old => {
-                      const next = { ...old };
-                      if (e.target.checked) next[index] = '';
-                      else delete next[index];
-                      return next;
-                    })}
-                  />
-                  <span>{line} — {tr('Appel de fonds', 'طلب مساهمة')}</span>
-                </label>
-                <select
-                  value={newMajorityTypes[index] ?? (index === 4 ? 'absolute' : 'simple')}
-                  onChange={e => setNewMajorityTypes(old => ({ ...old, [index]: e.target.value as AGResolution['majorityType'] }))}
-                  className="border rounded px-1.5 py-0.5 bg-white text-[11px]"
-                  aria-label={tr('Majorité requise', 'الأغلبية المطلوبة')}
-                >
-                  <option value="simple">{tr(`Majorité simple (${legal.citations.agMajoritySimpleRefFr})`, `الأغلبية البسيطة (${legal.citations.agMajoritySimpleRefAr})`)}</option>
-                  <option value="absolute">{tr(`Majorité absolue (${legal.citations.agMajorityAbsoluteRefFr})`, `الأغلبية المطلقة (${legal.citations.agMajorityAbsoluteRefAr})`)}</option>
-                  <option value="three_quarters">{tr(`Majorité 3/4 (${legal.citations.agMajorityThreeQuartersRefFr})`, `أغلبية 3/4 (${legal.citations.agMajorityThreeQuartersRefAr})`)}</option>
-                  <option value="unanimity">{tr(`Unanimité (${legal.citations.agMajorityUnanimityRefFr})`, `الإجماع (${legal.citations.agMajorityUnanimityRefAr})`)}</option>
-                </select>
-              </div>
-              {newBudgets[index] !== undefined && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <select
-                    value={newBudgetKinds[index] ?? 'exceptional_works'}
-                    onChange={e => setNewBudgetKinds(old => ({ ...old, [index]: e.target.value as NonNullable<AGResolution['budgetKind']> }))}
-                    className="border rounded p-1 bg-white"
-                  >
-                    <option value="exceptional_works">{tr('Travaux exceptionnels', 'أشغال استثنائية')}</option>
-                    <option value="annual_operating">{tr('Budget annuel prévisionnel', 'ميزانية سنوية')}</option>
-                  </select>
-                  <label>{tr('Budget (MAD)', 'الميزانية (درهم)')}<input type="number" min="0.01" step="0.01" value={newBudgets[index]} onChange={e => setNewBudgets(old => ({ ...old, [index]: e.target.value }))} className="border rounded p-1 mx-1.5 w-24" /></label>
-                  <select
-                    value={newInstallmentsCounts[index] ?? 1}
-                    onChange={e => setNewInstallmentsCounts(old => ({ ...old, [index]: Number(e.target.value) || 1 }))}
-                    className="border rounded p-1 bg-white"
-                  >
-                    <option value={1}>1× ({tr('Unique', 'دفعة واحدة')})</option>
-                    <option value={2}>2× ({tr('Semestriel', 'نصف سنوي')})</option>
-                    <option value={4}>4× ({tr('Trimestriel', 'فصلي')})</option>
-                    <option value={6}>6× ({tr('6 mensualités', '6 أشهر')})</option>
-                    <option value={12}>12× ({tr('Mensuel', 'شهري')})</option>
-                  </select>
-                  <label className="inline-flex items-center gap-1.5">
-                    <span>{tr('Affectation', 'التخصيص')}</span>
-                    <select
-                      value={newWorksFundTargets[index] ?? 'default'}
-                      onChange={e => setNewWorksFundTargets(old => ({ ...old, [index]: e.target.value as NonNullable<AGResolution['worksFundTarget']> }))}
-                      className="border rounded p-1 bg-white"
-                    >
-                      <option value="default">{tr('Taux de l’immeuble (défaut)', 'نسبة العمارة (افتراضي)')}</option>
-                      <option value="courant">{tr('Compte Courant (100%)', 'الحساب الجاري (100%)')}</option>
-                      <option value="reserve">{tr('Fonds de Réserve (100%)', 'صندوق الاحتياط (100%)')}</option>
-                    </select>
-                  </label>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </Modal>
+        onCreated={(agId) => {
+          if (agId) setActiveSessionId(agId);
+          setIsCreateModalOpen(false);
+        }}
+      />
 
       {/* Modal: Record Vote on behalf of a resident (En séance / Procuration) */}
-      {isRecordVoteModalOpen && selectedResolutionForVote && (
-        <Modal
-          isOpen={isRecordVoteModalOpen}
-          onSubmit={handleConfirmInSessionVote}
-          busy={castVoteMutation.isPending}
-          onClose={() => {
-            setIsRecordVoteModalOpen(false);
-            setAllowOverrideResidentVote(false);
-          }}
-          title={tr(
-            `Enregistrer un Vote · Résolution N° ${selectedResolutionForVote.number}`,
-            `تسجيل تصويت · القرار رقم ${selectedResolutionForVote.number}`
-          )}
-          footer={
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setIsRecordVoteModalOpen(false)}>
-                {tr('Annuler', 'إلغاء')}
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  castVoteMutation.isPending ||
-                  !selectedVoteLot ||
-                  selectedVoteLot.attendanceStatus === 'absent' ||
-                  (selectedLotExistingVote?.castByRole === 'resident' && !allowOverrideResidentVote)
-                }
-                className="bg-teal-700 hover:bg-teal-800 text-white font-bold"
-              >
-                {castVoteMutation.isPending
-                  ? tr('Enregistrement...', 'جاري التسجيل...')
-                  : tr('Enregistrer le Vote Pondéré', 'تسجيل التصويت المرجح')}
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4 text-xs sm:text-sm">
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-50 px-2 py-0.5 rounded">
-                {tr('Résolution N°', 'القرار رقم')} {selectedResolutionForVote.number}
-              </span>
-              <h4 className="font-bold text-slate-900 mt-1">{selectedResolutionForVote.title}</h4>
-              <p className="text-xs text-slate-600 mt-0.5">{selectedResolutionForVote.description}</p>
-            </div>
-
-            {/* Select Lot / Owner */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('Lot & Copropriétaire Votant (ou représenté par procuration) :', 'الوحدة والمالك المشترك المصوت (أو الممثل بوكالة):')}
-              </label>
-              <select
-                value={selectedLotKeyForVote}
-                onChange={(e) => {
-                  setSelectedLotKeyForVote(e.target.value);
-                  setAllowOverrideResidentVote(false);
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs bg-white text-slate-900"
-              >
-                {votingLots.map((lot) => {
-                  const existingVote = getResolutionBallots(selectedResolutionForVote).find((v) =>
-                    v.apartmentId && lot.apartmentId
-                      ? v.apartmentId === lot.apartmentId
-                      : v.residentId === lot.residentId && v.apartmentNumber === lot.apartmentNumber
-                  );
-                  const statusTag =
-                    lot.attendanceStatus === 'present'
-                      ? tr('Présent', 'حاضر')
-                      : lot.attendanceStatus === 'represented'
-                      ? `${tr('Représenté', 'ممثل')}${lot.proxyHolderName ? ` (${lot.proxyHolderName})` : ''}`
-                      : tr('Absent', 'غائب');
-                  return (
-                    <option key={lot.lotKey} value={lot.lotKey}>
-                      {lot.residentName} — {tr('Lot', 'شقة')} {lot.apartmentNumber} ({lot.tantiemes}/{effectiveTotalTantiemes} {tr('tantièmes', 'جزء')}) · {statusTag}
-                      {existingVote ? ` [${tr('Vote actuel:', 'التصويت الحالي:')} ${(existingVote.choice || existingVote.vote || 'abstain').toUpperCase()}]` : ` [${tr('Non voté', 'لم يصوت')}]`}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-            {selectedVoteLot?.attendanceStatus === 'absent' && (
-              <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-900">
-                {tr(
-                  'Ce copropriétaire est actuellement marqué « Absent ». Marquez-le « Présent » ou « Représenté » sur la feuille de présence avant d’enregistrer un vote en séance.',
-                  'هذا المالك مسجل حالياً كـ «غائب». يرجى تسجيله كـ «حاضر» أو «ممثل» في ورقة الحضور قبل تسجيل التصويت.'
-                )}
-              </div>
-            )}
-
-            {selectedLotExistingVote?.castByRole === 'resident' && (
-              <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg text-xs text-rose-900 space-y-2">
-                <p className="font-semibold">
-                  {tr(
-                    'Attention : ce copropriétaire a déjà exprimé son vote personnellement depuis son portail.',
-                    'تنبيه: لقد سبق لهذا المالك أن عبّر عن تصويته شخصياً عبر بوابتـه.'
-                  )}
-                </p>
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={allowOverrideResidentVote}
-                    onChange={(e) => setAllowOverrideResidentVote(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    {tr(
-                      'Je confirme remplacer le vote électronique du copropriétaire suite à une instruction en séance.',
-                      'أؤكد استبدال التصويت الإلكتروني للمالك بناءً على تعليمات في الجلسة.'
-                    )}
-                  </span>
-                </label>
-              </div>
-            )}
-
-            {/* Resolved Tantièmes Indicator */}
-            {selectedVoteLot && (
-              <div className="p-3 bg-teal-50 rounded-lg border border-teal-200 flex justify-between items-center text-xs">
-                <div>
-                  <span className="font-bold text-teal-900 block">
-                    {tr('Pondération Légale Automatique :', 'الترجيح القانوني التلقائي:')}
-                  </span>
-                  <span className="text-teal-800">
-                    {tr(
-                      `Ce vote comptera pour exactement ${selectedVoteLot.tantiemes} tantièmes (${((selectedVoteLot.tantiemes / effectiveTotalTantiemes) * 100).toFixed(1)}% des voix de la copropriété).`,
-                      `سيُحتسب هذا التصويت بوزن ${selectedVoteLot.tantiemes} جزء (${((selectedVoteLot.tantiemes / effectiveTotalTantiemes) * 100).toFixed(1)}% من مجموع أصوات الملكية المشتركة).`
-                    )}
-                  </span>
-                </div>
-                <span className="font-mono font-bold text-lg text-teal-900 px-3 py-1 bg-white rounded-md border border-teal-300 shrink-0">
-                  {selectedVoteLot.tantiemes} / {effectiveTotalTantiemes}
-                </span>
-              </div>
-            )}
-
-            {/* 3 Option Choice */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {tr('Sens du Vote :', 'اتجاه التصويت:')}
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInSessionVoteChoice('for')}
-                  className={`p-2.5 rounded-lg border-2 text-center transition-all ${
-                    inSessionVoteChoice === 'for'
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-900 font-bold'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
-                  }`}
-                >
-                  <span className="block text-base">🟢</span>
-                  <span className="text-xs font-bold block">{tr('POUR', 'موافق (نعم)')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setInSessionVoteChoice('against')}
-                  className={`p-2.5 rounded-lg border-2 text-center transition-all ${
-                    inSessionVoteChoice === 'against'
-                      ? 'border-rose-600 bg-rose-50 text-rose-900 font-bold'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-rose-300'
-                  }`}
-                >
-                  <span className="block text-base">🔴</span>
-                  <span className="text-xs font-bold block">{tr('CONTRE', 'معارض (لا)')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setInSessionVoteChoice('abstain')}
-                  className={`p-2.5 rounded-lg border-2 text-center transition-all ${
-                    inSessionVoteChoice === 'abstain'
-                      ? 'border-slate-600 bg-slate-200 text-slate-900 font-bold'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
-                  }`}
-                >
-                  <span className="block text-base">⚪</span>
-                  <span className="text-xs font-bold block">{tr('ABSTENTION', 'امتناع')}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Optional Comment / Proxy */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('Observation, mandat de procuration ou réserve :', 'ملاحظة، تفويض وكالة أو تحفظ:')}
-              </label>
-              <input
-                type="text"
-                value={inSessionVoteComment}
-                onChange={(e) => setInSessionVoteComment(e.target.value)}
-                placeholder={tr('Ex: Vote exprimé en séance par le mandataire...', 'مثال: تصويت معبر عنه في الجلسة بواسطة الوكيل...')}
-                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-teal-500"
-              />
-            </div>
-          </div>
-        </Modal>
+      {selectedResolutionForVote && activeAG && (
+        <AgRecordVoteModal
+          key={selectedResolutionForVote.id}
+          activeAG={activeAG}
+          building={building}
+          resolution={selectedResolutionForVote}
+          votingLots={votingLots}
+          effectiveTotalTantiemes={effectiveTotalTantiemes}
+          onClose={() => setSelectedResolutionForVote(null)}
+        />
       )}
 
       {/* Modal: View Voters for a Resolution */}
       {viewVotersResolution && (
-        <Modal
-          isOpen={!!viewVotersResolution}
+        <AgVotersModal
+          resolution={viewVotersResolution}
+          effectiveTotalTantiemes={effectiveTotalTantiemes}
           onClose={() => setViewVotersResolution(null)}
-          title={tr(
-            `Registre du Scrutin · Résolution N° ${viewVotersResolution.number}`,
-            `سجل الاقتراع · القرار رقم ${viewVotersResolution.number}`
-          )}
-          footer={
-            <div className="flex justify-end">
-              <Button variant="secondary" onClick={() => setViewVotersResolution(null)}>
-                {tr('Fermer', 'إغلاق')}
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <h4 className="font-bold text-slate-900 text-sm">{viewVotersResolution.title}</h4>
-              <p className="text-xs text-slate-600 mt-0.5">{viewVotersResolution.description}</p>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-slate-50 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="px-3 py-2 text-start">{tr('Copropriétaire', 'المالك المشترك')}</th>
-                    <th className="px-3 py-2 text-start">{tr('Lot', 'الوحدة')}</th>
-                    <th className="px-3 py-2 text-center">{tr('Tantièmes', 'الحصة الشائعة')}</th>
-                    <th className="px-3 py-2 text-center">{tr('Vote', 'التصويت')}</th>
-                    <th className="px-3 py-2 text-start">{tr('Date & Observation', 'التاريخ والملاحظة')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {getResolutionBallots(viewVotersResolution).map((v, i) => {
-                    const choice = v.choice || v.vote || 'abstain';
-                    return (
-                      <tr key={v.apartmentId || `${v.residentId}-${i}`} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-bold text-slate-900">
-                          <div>{v.residentName}</div>
-                          {v.proxyHolderName && (
-                            <div className="text-[10px] font-normal text-amber-700">
-                              {tr('Mandataire :', 'الوكيل:')} {v.proxyHolderName}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-slate-700">{v.apartmentNumber}</td>
-                        <td className="px-3 py-2 text-center font-mono font-bold text-teal-800">
-                          {v.tantiemes} / {effectiveTotalTantiemes}
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
-                              choice === 'for'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : choice === 'against'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            {choice === 'for' ? tr('POUR', 'موافق') : choice === 'against' ? tr('CONTRE', 'معارض') : tr('ABSTENTION', 'ممتنع')}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-slate-500 font-mono text-[11px]">
-                          {(v.castAt || v.votedAt) ? new Date((v.castAt || v.votedAt)!).toLocaleString(isAr ? 'ar-MA' : 'fr-MA') : '—'}
-                          {v.castByRole && v.castByRole !== 'resident' && (
-                            <span className="ms-1.5 text-[10px] bg-slate-100 text-slate-600 px-1 rounded font-sans">
-                              {tr('Saisi en séance', 'مسجل في الجلسة')}
-                            </span>
-                          )}
-                          {v.comment && <div className="text-slate-700 italic font-sans mt-0.5">« {v.comment} »</div>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-
-                  {getResolutionBallots(viewVotersResolution).length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
-                        {tr("Aucun vote n'a encore été enregistré sur cette résolution.", 'لم يتم تسجيل أي تصويت على هذا القرار بعد.')}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
 
       {proxyAttendee && activeAG && (
-        <Modal
-          isOpen={!!proxyAttendee}
+        <AgProxyModal
+          key={proxyAttendee.residentId}
+          attendee={proxyAttendee}
+          initialProxyName={proxyNameInput}
+          busy={attendeeMutation.isPending}
+          onSave={(proxy) =>
+            attendeeMutation.mutateAsync({
+              agId: activeAG.id,
+              residentId: proxyAttendee.residentId,
+              status: 'represented',
+              proxy,
+            })
+          }
           onClose={() => {
             setProxyAttendee(null);
             setProxyNameInput('');
           }}
-          title={tr('Mandataire (Procuration écrite · Art. 16-6)', 'الوكيل (تفويض كتابي · المادة 16-6)')}
-          maxWidthClass="max-w-md"
-          onSubmit={async () => {
-            const trimmed = proxyNameInput.trim();
-            if (!trimmed) {
-              throw new Error(tr('Veuillez saisir le nom complet du mandataire.', 'يرجى إدخال الاسم الكامل للوكيل.'));
-            }
-            await attendeeMutation.mutateAsync({
-              agId: activeAG.id,
-              residentId: proxyAttendee.residentId,
-              status: 'represented',
-              proxy: trimmed,
-            });
-            setProxyAttendee(null);
-            setProxyNameInput('');
-          }}
-          busy={attendeeMutation.isPending}
-        >
-          <div className="space-y-4">
-            <p className="text-xs text-slate-600">
-              {tr(
-                `Saisissez le nom complet du mandataire représentant ${proxyAttendee.residentName} (${legal.citations.agProxyRefFr} : max ${legal.rules.maxProxiesPerHolder} mandat(s) et ${legal.rules.maxProxyTantiemesSharePercent}% des voix, hors syndic) :`,
-                `أدخل الاسم الكامل للوكيل الذي يمثل ${proxyAttendee.residentName} (${legal.citations.agProxyRefAr}: حد أقصى ${legal.rules.maxProxiesPerHolder} وكالات و ${legal.rules.maxProxyTantiemesSharePercent}% من الأصوات، باستثناء السنديك):`
-              )}
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('Nom du mandataire', 'اسم الوكيل')}
-              </label>
-              <input
-                type="text"
-                value={proxyNameInput}
-                onChange={(e) => setProxyNameInput(e.target.value)}
-                placeholder={tr('Ex: Nom et prénom du mandataire', 'مثال: الاسم الكامل للوكيل')}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-                required
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setProxyAttendee(null);
-                  setProxyNameInput('');
-                }}
-              >
-                {tr('Annuler', 'إلغاء')}
-              </Button>
-              <Button type="submit" disabled={!proxyNameInput.trim() || attendeeMutation.isPending}>
-                {tr('Enregistrer', 'حفظ')}
-              </Button>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
 
       {/* Modal: Bureau de séance & Notes PV */}
       {isBureauModalOpen && activeAG && (
-        <Modal
-          isOpen={isBureauModalOpen}
-          onClose={() => {
-            if (!isSavingBureau) setIsBureauModalOpen(false);
-          }}
-          title={tr('Bureau de séance & Notes du Procès-Verbal', 'مكتب الجلسة وملاحظات المحضر')}
-          footer={
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => setIsBureauModalOpen(false)}
-                disabled={isSavingBureau}
-              >
-                {tr('Annuler', 'إلغاء')}
-              </Button>
-              <Button
-                disabled={isSavingBureau}
-                onClick={async () => {
-                  setIsSavingBureau(true);
-                  try {
-                    await saveAssembleeGenerale({
-                      ...activeAG,
-                      presidentName: bureauPresident.trim(),
-                      secretaryName: bureauSecretary.trim(),
-                      scrutineerName: bureauScrutineer.trim(),
-                      pvSummary: bureauPvSummary.trim(),
-                    });
-                    await queryClient.invalidateQueries({ queryKey: ['ag', building.id] });
-                    showToast(
-                      tr('Bureau de séance et notes PV enregistrés.', 'تم حفظ مكتب الجلسة وملاحظات المحضر.'),
-                      'success',
-                    );
-                    setIsBureauModalOpen(false);
-                  } catch (err: any) {
-                    showToast(
-                      err?.message || tr("Impossible d'enregistrer.", 'تعذر الحفظ.'),
-                      'error',
-                    );
-                  } finally {
-                    setIsSavingBureau(false);
-                  }
-                }}
-              >
-                {isSavingBureau ? tr('Enregistrement...', 'جاري الحفظ...') : tr('Enregistrer', 'حفظ')}
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-3 text-xs sm:text-sm">
-            <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-              {tr(
-                'Le Président de séance est élu parmi les copropriétaires présents (et non pré-rempli avec le gestionnaire). Ces mentions figureront sur le PV officiel.',
-                'يُنتخب رئيس الجلسة من بين الملاك المشتركين الحاضرين، وتُدرج هذه البيانات في المحضر الرسمي.',
-              )}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {tr('Président de séance', 'رئيس الجلسة')}
-                </label>
-                <input
-                  type="text"
-                  list="ag-eligible-owners"
-                  value={bureauPresident}
-                  onChange={(e) => setBureauPresident(e.target.value)}
-                  placeholder={tr('Copropriétaire élu', 'المالك المنتخب')}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                <datalist id="ag-eligible-owners">
-                  {eligibleOwners.map((o) => (
-                    <option key={o.id} value={o.name} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {tr('Secrétaire de séance', 'كاتب الجلسة')}
-                </label>
-                <input
-                  type="text"
-                  value={bureauSecretary}
-                  onChange={(e) => setBureauSecretary(e.target.value)}
-                  placeholder={syndic?.name || 'Le Syndic'}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {tr('Scrutateur / Assesseur', 'الفاحص / المساعد')}
-                </label>
-                <input
-                  type="text"
-                  list="ag-eligible-owners"
-                  value={bureauScrutineer}
-                  onChange={(e) => setBureauScrutineer(e.target.value)}
-                  placeholder={tr('Optionnel', 'اختياري')}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('Synthèse des débats / Observations PV', 'ملخص المناقشات / ملاحظات المحضر')}
-              </label>
-              <textarea
-                rows={4}
-                value={bureauPvSummary}
-                onChange={(e) => setBureauPvSummary(e.target.value)}
-                placeholder={tr(
-                  'Points débattus, réserves éventuelles exprimées en séance...',
-                  'النقاط المناقشة، التحفظات المسجلة خلال الجلسة...',
-                )}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-          </div>
-        </Modal>
+        <AgBureauModal
+          activeAG={activeAG}
+          building={building}
+          syndic={syndic}
+          eligibleOwners={eligibleOwners}
+          onClose={() => setIsBureauModalOpen(false)}
+        />
       )}
 
       {/* Modal: 1-Click Show of Hands (Vote à main levée) */}
       {showOfHandsResolution && activeAG && (
-        <Modal
-          isOpen={Boolean(showOfHandsResolution)}
-          onClose={() => {
-            if (!isSubmittingShowOfHands) setShowOfHandsResolution(null);
-          }}
-          title={tr(
-            `Vote à main levée · Résolution N° ${showOfHandsResolution.number}`,
-            `تصويت برفع اليد · القرار رقم ${showOfHandsResolution.number}`,
-          )}
-          footer={
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => setShowOfHandsResolution(null)}
-                disabled={isSubmittingShowOfHands}
-              >
-                {tr('Annuler', 'إلغاء')}
-              </Button>
-              <Button
-                disabled={
-                  isSubmittingShowOfHands ||
-                  votingLots.filter((l) => l.attendanceStatus !== 'absent').length === 0
-                }
-                onClick={async () => {
-                  setIsSubmittingShowOfHands(true);
-                  try {
-                    await recordAGShowOfHands(activeAG.id, showOfHandsResolution.id, {
-                      defaultChoice: 'for',
-                      exceptions: showOfHandsExceptions,
-                    });
-                    await queryClient.invalidateQueries({ queryKey: ['ag', building.id] });
-                    showToast(
-                      tr(
-                        'Vote à main levée enregistré pour tous les présents/représentés.',
-                        'تم تسجيل التصويت برفع اليد لجميع الحاضرين والممثلين.',
-                      ),
-                      'success',
-                    );
-                    setShowOfHandsResolution(null);
-                  } catch (err: any) {
-                    showToast(
-                      err?.message || tr("Impossible d'enregistrer le scrutin.", 'تعذر تسجيل التصويت.'),
-                      'error',
-                    );
-                  } finally {
-                    setIsSubmittingShowOfHands(false);
-                  }
-                }}
-                className="bg-emerald-700 hover:bg-emerald-800 text-white"
-              >
-                {isSubmittingShowOfHands
-                  ? tr('Calcul en cours...', 'جاري الاحتساب...')
-                  : tr('Valider tous les présents (sauf exceptions)', 'تأكيد أصوات الحاضرين (باستثناء المخالفين)')}
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-3 text-xs">
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
-              <p className="font-bold">{showOfHandsResolution.title}</p>
-              <p className="mt-1 text-emerald-800">
-                {tr(
-                  'Par défaut, tous les lots présents ou représentés votent POUR (les votes électroniques déjà émis par les copropriétaires sont préservés). Cliquez uniquement sur les éventuels opposants ou abstentionnistes :',
-                  'افتراضياً، تصوت جميع الوحدات الحاضرة أو الممثلة بـ «موافق» (مع الحفاظ على الأصوات الإلكترونية المسجلة مسبقاً). حدد فقط المعارضين أو الممتنعين:',
-                )}
-              </p>
-            </div>
-
-            {votingLots.filter((l) => l.attendanceStatus !== 'absent').length === 0 ? (
-              <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
-                {tr(
-                  "Aucun lot n'est marqué Présent ou Représenté sur la feuille de présence.",
-                  'لا توجد أي وحدة مسجلة كحاضرة أو ممثلة في ورقة الحضور.',
-                )}
-              </div>
-            ) : (
-              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                {votingLots
-                  .filter((l) => l.attendanceStatus !== 'absent')
-                  .map((lot) => {
-                    const key = lot.apartmentId || lot.residentId;
-                    const choice = showOfHandsExceptions[key] || 'for';
-                    return (
-                      <div
-                        key={lot.lotKey}
-                        className="p-2.5 flex items-center justify-between gap-2 bg-white"
-                      >
-                        <div>
-                          <span className="font-bold text-slate-900">{lot.residentName}</span>
-                          <span className="ms-1.5 font-mono text-slate-500">
-                            ({tr('Lot', 'شقة')} {lot.apartmentNumber} · {lot.tantiemes} t.)
-                          </span>
-                        </div>
-                        <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5">
-                          {(
-                            [
-                              ['for', tr('POUR', 'مع'), 'bg-emerald-600 text-white'],
-                              ['against', tr('CONTRE', 'ضد'), 'bg-rose-600 text-white'],
-                              ['abstain', tr('ABST.', 'امتناع'), 'bg-slate-600 text-white'],
-                            ] as const
-                          ).map(([val, label, activeCls]) => (
-                            <button
-                              key={val}
-                              type="button"
-                              onClick={() =>
-                                setShowOfHandsExceptions((prev) => {
-                                  const next = { ...prev };
-                                  if (val === 'for') delete next[key];
-                                  else next[key] = val;
-                                  return next;
-                                })
-                              }
-                              className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                                choice === val ? activeCls : 'text-slate-600'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
-        </Modal>
+        <AgShowOfHandsModal
+          key={showOfHandsResolution.id}
+          activeAG={activeAG}
+          building={building}
+          resolution={showOfHandsResolution}
+          votingLots={votingLots}
+          onClose={() => setShowOfHandsResolution(null)}
+        />
       )}
     </div>
   );
 };
 
 export default AssembleeGeneraleView;
-
-

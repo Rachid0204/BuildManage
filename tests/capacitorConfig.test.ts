@@ -20,6 +20,7 @@ const REQUIRED_PLUGINS = [
   '@capacitor/browser',
   '@capacitor/camera',
   '@capacitor/filesystem',
+  '@capacitor/preferences',
   '@capacitor/push-notifications',
   '@capacitor/share',
   '@capacitor/splash-screen',
@@ -49,7 +50,7 @@ test('capacitor.config.ts matches SyndicUnion identity and CORS allowlist', () =
   assert.equal(capacitorConfig.plugins?.SplashScreen?.launchAutoHide, false);
 });
 
-test('all 8 required Capacitor native plugins are installed and linked into Android & iOS', () => {
+test('all 9 required Capacitor native plugins are installed and linked into Android & iOS', () => {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;

@@ -1,6 +1,4 @@
 import Form from './components/common/Form';
-import AccountAction from './components/views/AccountAction';
-import EmailVerificationGate from './components/views/EmailVerificationGate';
 import SessionRecovery from './components/SessionRecovery';
 import React, { Suspense, useEffect, useState } from 'react';
 
@@ -13,8 +11,6 @@ import { useI18n } from './hooks/useI18n';
 
 import Loading from './components/common/Loading';
 import LanguageToggle from './components/common/LanguageToggle';
-import LoginScreen from './components/views/LoginScreen';
-import LandingPage from './components/views/LandingPage';
 import Card from './components/common/Card';
 import Button from './components/common/Button';
 import { getSyndics, readSnapshot, STORAGE_KEYS } from './firebase/services';
@@ -25,6 +21,10 @@ import PortalSkeleton from './components/common/PortalSkeleton';
 import { useToast } from './components/common/Toast';
 import { initNativeShell, isNativeApp } from './utils/nativeBridge';
 import { useNativePush } from './hooks/useNativePush';
+const AccountAction = React.lazy(() => import('./components/views/AccountAction'));
+const EmailVerificationGate = React.lazy(() => import('./components/views/EmailVerificationGate'));
+const LoginScreen = React.lazy(() => import('./components/views/LoginScreen'));
+const LandingPage = React.lazy(() => import('./components/views/LandingPage'));
 const AdminPortal = React.lazy(() => import('./components/views/AdminDashboard'));
 const ResidentDashboard = React.lazy(() => import('./components/views/ResidentDashboard'));
 const SyndicPortal = React.lazy(() => import('./components/portals/SyndicPortal'));
