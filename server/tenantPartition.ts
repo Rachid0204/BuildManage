@@ -197,6 +197,8 @@ export function stampScopedMapEntries(
   }
 }
 
+const SYNDIC_ORDER_SYMBOL: unique symbol = Symbol('syndik.syndicOrder');
+
 /**
  * Partitions a combined `State` object into `platformState` and per-`syndicId` cabinet slices.
  * When `onlySyndicIds` is provided, only those cabinets are extracted into `cabinets` while any
@@ -221,7 +223,11 @@ export function splitStateIntoPartitions(
 
   if (syndicsList) {
     const orphanSyndics: any[] = [];
+    const visibleIds: string[] = [];
     for (const s of syndicsList) {
+      if (s && typeof s === 'object' && typeof s.id === 'string' && s.id) {
+        visibleIds.push(s.id);
+      }
       if (s && typeof s === 'object' && typeof s.id === 'string' && cabinets.has(s.id)) {
         cabinets.get(s.id)!.syndik_prod_syndics_v1 = [cloneDetached(s)];
       } else {
@@ -229,13 +235,41 @@ export function splitStateIntoPartitions(
       }
     }
     platformState.syndik_prod_syndics_v1 = orphanSyndics;
+
+    const prevOrder = (state as Record<symbol, string[] | null | undefined>)[
+      SYNDIC_ORDER_SYMBOL
+    ];
+    if (!onlySyndicIds) {
+      platformState.__syndicOrder = visibleIds;
+    } else if (Array.isArray(prevOrder)) {
+      const visibleSet = new Set(visibleIds);
+      const nextOrder = prevOrder.filter(
+        (id) => !onlySyndicIds.has(id) || visibleSet.has(id),
+      );
+      const existingSet = new Set(nextOrder);
+      for (const id of visibleIds) {
+        if (!existingSet.has(id)) {
+          nextOrder.push(id);
+          existingSet.add(id);
+        }
+      }
+      platformState.__syndicOrder = nextOrder;
+    } else if (orphanSyndics.length > 0 && visibleIds.length > 0) {
+      platformState.__syndicOrder = visibleIds;
+    }
   }
 
   const tenantArraySet = new Set<string>(TENANT_ARRAY_KEYS);
   const tenantMapSet = new Set<string>(TENANT_MAP_KEYS);
 
   for (const [key, value] of Object.entries(state)) {
-    if (INTERNAL_REVISION_KEYS.has(key) || key === 'syndik_prod_syndics_v1') continue;
+    if (
+      INTERNAL_REVISION_KEYS.has(key) ||
+      key === 'syndik_prod_syndics_v1' ||
+      key === '__syndicOrder'
+    ) {
+      continue;
+    }
     if (value === undefined) continue;
 
     if (tenantArraySet.has(key) && Array.isArray(value)) {
@@ -346,17 +380,37 @@ export function stripMigratedFromPlatform(
 
 /**
  * Merges `platformState` and migrated `cabinetSlices` into a unified `State` view, preserving
- * dual-read fallback for any legacy cabinet data not yet migrated out of `platformState`.
+ * dual-read fallback for any legacy cabinet data not yet migrated out of `platformState` as
+ * well as the exact cabinet insertion order (`__syndicOrder`).
  */
 export function mergePlatformAndCabinets(
   platformState: State,
   cabinetSlices: ReadonlyMap<string, State>,
   revision: number,
 ): State {
+  const savedOrder = Array.isArray(platformState.__syndicOrder)
+    ? (platformState.__syndicOrder.filter(
+        (id: unknown): id is string => typeof id === 'string' && id.length > 0,
+      ) as string[])
+    : null;
   const merged = stripMigratedFromPlatform(platformState, cabinetSlices);
-  const orderedSlices = [...cabinetSlices.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
+  delete merged.__syndicOrder;
+
+  const orderRank = new Map<string, number>();
+  if (savedOrder) {
+    for (const [idx, id] of savedOrder.entries()) {
+      if (!orderRank.has(id)) orderRank.set(id, idx);
+    }
+  }
+
+  const orderedSlices = [...cabinetSlices.entries()].sort(([a], [b]) => {
+    const rankA = orderRank.get(a);
+    const rankB = orderRank.get(b);
+    if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
+    if (rankA !== undefined) return -1;
+    if (rankB !== undefined) return 1;
+    return a.localeCompare(b);
+  });
   const tenantArraySet = new Set<string>(TENANT_ARRAY_KEYS);
   const tenantMapSet = new Set<string>(TENANT_MAP_KEYS);
 
@@ -379,6 +433,25 @@ export function mergePlatformAndCabinets(
       }
     }
   }
+
+  // Re-order combined `syndik_prod_syndics_v1` by `savedOrder` when legacy + migrated coexist
+  if (savedOrder && Array.isArray(merged.syndik_prod_syndics_v1)) {
+    merged.syndik_prod_syndics_v1.sort((x: any, y: any) => {
+      const rx = orderRank.get(String(x?.id || ''));
+      const ry = orderRank.get(String(y?.id || ''));
+      if (rx !== undefined && ry !== undefined) return rx - ry;
+      if (rx !== undefined) return -1;
+      if (ry !== undefined) return 1;
+      return 0;
+    });
+  }
+
+  Object.defineProperty(merged, SYNDIC_ORDER_SYMBOL, {
+    value: savedOrder,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
 
   merged.__revision = revision;
   return merged;

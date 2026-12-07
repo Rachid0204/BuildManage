@@ -560,6 +560,23 @@ test('Wave 4.3: Per-syndicId Firestore partitioning, dual-read migration fallbac
   unsubA();
   unsubB();
 
+  // 6. Appending a cabinet whose ID sorts lexicographically BEFORE existing cabinets preserves insertion order
+  await repoA.transaction(async (s) => {
+    s.syndik_prod_syndics_v1.push({
+      id: '000-admin-cabinet',
+      name: 'Admin Created Later',
+      buildings: [],
+    });
+  });
+  await repoB.transaction(async (s) => {
+    assert.deepEqual(
+      s.syndik_prod_syndics_v1.map((c: any) => c.id),
+      ['cab-a', 'cab-b', '000-admin-cabinet'],
+      'Partitioned merge must preserve exact cabinet insertion order',
+    );
+    assert.equal('__syndicOrder' in s, false, '__syndicOrder must not leak onto enumerable state');
+  });
+
   // Also verify FileRepository per-cabinet scoped revisions
   const tmpDir = mkdtempSync(path.join(tmpdir(), 'wave4-filerepo-'));
   try {
