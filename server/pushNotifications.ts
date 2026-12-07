@@ -65,6 +65,12 @@ export function sanitizePushPlatform(raw: unknown): PushPlatform | null {
   return null;
 }
 
+function readTokenList(state: State): DevicePushTokenRecord[] {
+  return Array.isArray(state.__deviceTokens_v1)
+    ? (state.__deviceTokens_v1 as DevicePushTokenRecord[])
+    : [];
+}
+
 function getTokenList(state: State): DevicePushTokenRecord[] {
   if (!Array.isArray(state.__deviceTokens_v1)) {
     state.__deviceTokens_v1 = [];
@@ -76,7 +82,7 @@ export function listUserDeviceTokens(
   state: State,
   uid: string,
 ): DevicePushTokenRecord[] {
-  return getTokenList(state).filter((entry) => entry && entry.uid === uid);
+  return readTokenList(state).filter((entry) => entry && entry.uid === uid);
 }
 
 export function registerDeviceToken(
@@ -251,6 +257,7 @@ export async function deliverPushOutbox(
   repo: StateRepository,
   limit = 10,
   sender?: PushMulticastSender,
+  options?: { syndicId?: string },
 ): Promise<{ processed: number; delivered: number; prunedTokens: number }> {
   const activeSender = sender || (pushMessagingIsAvailable() ? defaultFcmSender : null);
   if (!activeSender) {
@@ -263,7 +270,8 @@ export async function deliverPushOutbox(
 
   for (let i = 0; i < limit; i++) {
     const claimed = await repo.transaction(async (s) => {
-      const outbox = (s.__pushOutbox ??= {}) as Record<string, QueuedPushItem>;
+      const outbox = s.__pushOutbox as Record<string, QueuedPushItem> | undefined;
+      if (!outbox) return null;
       const nextItem = Object.values(outbox).find(
         (item) =>
           item &&
@@ -284,10 +292,10 @@ export async function deliverPushOutbox(
       nextItem.leaseUntil = Date.now() + 60_000;
       nextItem.attempts += 1;
       return {
-        item: JSON.parse(JSON.stringify(nextItem)) as QueuedPushItem,
+        item: { ...nextItem } as QueuedPushItem,
         tokens,
       };
-    });
+    }, options);
 
     if (!claimed) break;
     processed += 1;

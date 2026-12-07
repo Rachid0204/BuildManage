@@ -239,6 +239,7 @@ export const CommandIdentitySchema = z.object({
   operation: z.string().min(1),
   args: z.array(z.unknown()).max(10),
   operationId: z.string().regex(/^[a-zA-Z0-9:_-]{16,150}$/),
+  baseRevision: z.number().int().nonnegative().optional(),
 });
 export const CommandEnvelopeSchema = CommandIdentitySchema.extend({
   operation: z.enum([

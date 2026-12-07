@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac, randomUUID } from 'node:crypto';
 import { encrypt, decrypt } from './mailer';
 import { OperationError } from './operations';
-import { assertOutsideTransaction, type State, type StateRepository } from './repository';
+import { assertOutsideTransaction, type State, type StateRepository, type TransactionOptions } from './repository';
 
 export type FirebaseMutation = {
   kind: 'create' | 'password' | 'revoke' | 'login' | 'verify' | 'reset';
@@ -60,7 +60,8 @@ type Finalize = (response: Response, results: any[], state: State, intent: Inten
 // Phase A attempt survives; its encrypted arguments and response become canonical.
 export async function identityTransaction(repo: StateRepository, fingerprint: string,
   prepare: (state: State) => Promise<Response>, execute: Execute, finalize: Finalize,
-  authorizeResume: (state: State, intent: Intent) => Promise<void>): Promise<Response> {
+  authorizeResume: (state: State, intent: Intent) => Promise<void>,
+  txOptions?: TransactionOptions): Promise<Response> {
   const operationId = randomUUID(); // Stable across ALL callback retries.
   const prepared = await repo.transaction(async state => {
     const pending = Object.values(state.__firebaseMutations_v1 || {}).find((i: any) =>
@@ -92,7 +93,7 @@ export async function identityTransaction(repo: StateRepository, fingerprint: st
       .filter(i => i.status !== 'finalized').flatMap(i => i.targets.map(uid => [uid, i.operationId])));
     for (const uid of targets) state.__firebaseMutationLocks_v1[uid] = operationId;
     return { operationId };
-  });
+  }, txOptions);
   return prepared.response || dispatchIdentityMutation(repo, prepared.operationId!, execute, finalize);
 }
 

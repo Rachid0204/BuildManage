@@ -10,8 +10,11 @@ export const WireResponseSchema = z.object({
   result: z.unknown(),
   resultMeta: z.record(z.unknown()).optional(),
   revision: z.number().finite().optional(),
+  baseRevision: z.number().finite().optional(),
   unchanged: z.boolean().optional(),
   store: z.record(z.unknown()).optional(),
+  delta: z.record(z.unknown()).optional(),
+  deletedKeys: z.array(z.string()).optional(),
   ag: z.unknown(),
   url: z.string().optional(),
 });
