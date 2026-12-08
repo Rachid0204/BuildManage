@@ -457,11 +457,13 @@ test('PWA manifest, service worker, brand icons, and HTML metadata are properly 
     'application/manifest+json',
   );
   const manifest = (await manifestRes.json()) as {
+    name: string;
     short_name: string;
     display: string;
     theme_color: string;
     icons: Array<{ src: string; sizes: string; purpose?: string }>;
   };
+  expect(manifest.name).toBe('SyndicUnion');
   expect(manifest.short_name).toBe('SyndicUnion');
   expect(manifest.display).toBe('standalone');
   expect(manifest.theme_color).toBe('#0f766e');
@@ -490,6 +492,7 @@ test('PWA manifest, service worker, brand icons, and HTML metadata are properly 
     route.request().url().startsWith(baseUrl) ? route.continue() : route.abort(),
   );
   await page.goto(`${baseUrl}/welcome`, { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveTitle('SyndicUnion');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
     'href',
     '/manifest.webmanifest',
