@@ -1,11 +1,10 @@
 // Minimal, safe PWA service worker for SyndicUnion.
-// Caches only static PWA brand assets (icons & manifest) and passes all API, auth,
+// Caches only static PWA brand icons and passes all API, auth, manifest,
 // upload, and HTML/JS requests straight through to the network so users never see
-// stale financial balances, AG votes, or outdated application bundles.
+// stale app metadata, financial balances, AG votes, or outdated application bundles.
 
-const CACHE_NAME = 'syndicunion-pwa-assets-v3';
+const CACHE_NAME = 'syndicunion-pwa-assets-v4';
 const STATIC_ASSETS = [
-  '/manifest.webmanifest',
   '/icons/syndicunion-icon.svg?v=2',
   '/icons/favicon-32x32.png?v=2',
   '/icons/icon-192.png?v=2',
