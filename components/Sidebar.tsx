@@ -47,6 +47,39 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
+type SidebarGroupKey = 'pilotage' | 'finances' | 'copropriete' | 'gouvernance';
+
+const SIDEBAR_GROUP_KEYS: readonly SidebarGroupKey[] = [
+  'pilotage',
+  'finances',
+  'copropriete',
+  'gouvernance',
+];
+
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'syndicunion.sidebar.collapsedGroups';
+
+function readCollapsedSidebarGroups(): SidebarGroupKey[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return SIDEBAR_GROUP_KEYS.filter((key) => parsed.includes(key));
+  } catch {
+    return [];
+  }
+}
+
+function writeCollapsedSidebarGroups(keys: SidebarGroupKey[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, JSON.stringify(keys));
+  } catch {
+    // Storage may be unavailable (private mode / quota); collapse state is cosmetic.
+  }
+}
+
 const NavLink: React.FC<{
   icon: React.ReactNode;
   label: string;
@@ -213,8 +246,30 @@ const Sidebar: React.FC<SidebarProps> = ({
   onClose,
 }) => {
   const { t, tr } = useI18n();
+  const [collapsedGroups, setCollapsedGroups] = React.useState<SidebarGroupKey[]>(
+    readCollapsedSidebarGroups
+  );
+
+  const updateCollapsedGroups = React.useCallback(
+    (updater: (prev: SidebarGroupKey[]) => SidebarGroupKey[]) => {
+      setCollapsedGroups((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        writeCollapsedSidebarGroups(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const toggleGroup = (key: SidebarGroupKey) => {
+    updateCollapsedGroups((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
 
   const navGroups: Array<{
+    key: SidebarGroupKey;
     title: string;
     items: Array<{
       id: View;
@@ -224,6 +279,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     }>;
   }> = [
     {
+      key: 'pilotage',
       title: tr('Pilotage', 'القيادة'),
       items: [
         {
@@ -241,6 +297,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
+      key: 'finances',
       title: tr('Finances & Quotidien', 'المالية واليومي'),
       items: [
         {
@@ -258,6 +315,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
+      key: 'copropriete',
       title: tr('Copropriété', 'الملكية المشتركة'),
       items: [
         {
@@ -281,6 +339,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
+      key: 'gouvernance',
       title: tr('Gouvernance & Vie d’immeuble', 'الحكامة والتواصل'),
       items: [
         {
@@ -316,6 +375,20 @@ const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
   ];
+
+  // Always reveal the group that contains the current page (e.g. after a
+  // deep link or programmatic navigation into a collapsed section).
+  const activeGroupKey = navGroups.find((group) =>
+    group.items.some((item) => item.id === activeView)
+  )?.key;
+  React.useEffect(() => {
+    if (!activeGroupKey) return;
+    updateCollapsedGroups((prev) =>
+      prev.includes(activeGroupKey)
+        ? prev.filter((k) => k !== activeGroupKey)
+        : prev
+    );
+  }, [activeGroupKey, activeView, updateCollapsedGroups]);
 
   const handleSelectView = (view: View) => {
     onViewChange(view);
@@ -374,24 +447,58 @@ const Sidebar: React.FC<SidebarProps> = ({
         </select>
       </div>
 
-      <nav className="flex-1 px-3 py-1 space-y-3 overflow-y-auto overscroll-contain">
-        {navGroups.map((group) => (
-          <div key={group.title} className="space-y-0.5">
-            <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              {group.title}
-            </p>
-            {group.items.map((item) => (
-              <NavLink
-                key={item.id}
-                icon={item.icon}
-                label={item.label}
-                isActive={activeView === item.id}
-                onClick={() => handleSelectView(item.id)}
-                disabled={item.requiresBuilding && !selectedBuilding}
-              />
-            ))}
-          </div>
-        ))}
+      <nav className="flex-1 px-3 py-1 space-y-2 overflow-y-auto overscroll-contain">
+        {navGroups.map((group) => {
+          const isCollapsed = collapsedGroups.includes(group.key);
+          const containsActive = group.items.some((item) => item.id === activeView);
+          const panelId = `sidebar-group-${group.key}`;
+          return (
+            <div key={group.key} className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.key)}
+                aria-expanded={!isCollapsed}
+                aria-controls={panelId}
+                data-testid={`sidebar-group-toggle-${group.key}`}
+                className="w-full flex items-center justify-between gap-2 px-3 pt-1 pb-0.5 min-h-[28px] rounded-md text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 text-start transition-colors"
+              >
+                <span className="flex items-center gap-1.5 truncate">
+                  <span className="truncate">{group.title}</span>
+                  {isCollapsed && containsActive && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                </span>
+                <svg
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                    isCollapsed ? '-rotate-90 rtl:rotate-90' : ''
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+              <div id={panelId} hidden={isCollapsed} className="space-y-0.5">
+                {!isCollapsed &&
+                  group.items.map((item) => (
+                    <NavLink
+                      key={item.id}
+                      icon={item.icon}
+                      label={item.label}
+                      isActive={activeView === item.id}
+                      onClick={() => handleSelectView(item.id)}
+                      disabled={item.requiresBuilding && !selectedBuilding}
+                    />
+                  ))}
+              </div>
+            </div>
+          );
+        })}
       </nav>
 
       <SubscriptionFooterWidget
