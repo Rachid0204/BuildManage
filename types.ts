@@ -790,6 +790,11 @@ export interface SubscriptionPayment {
   syndicId: string;
   syndicName?: string;
   syndicEmail?: string;
+  syndicIce?: string;
+  syndicRc?: string;
+  syndicTaxId?: string;
+  syndicAddress?: string;
+  syndicCity?: string;
   plan: SubscriptionPlan;
   months: number;
   reference: string;
@@ -830,6 +835,7 @@ export interface SubscriptionBankTransferRequest {
   syndicId: string;
   syndicName: string;
   syndicEmail?: string;
+  syndicIce?: string;
   plan: SubscriptionPlan;
   months: number;
   amount: number;

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Apartment, Building, CoproprieteImportRow } from '../../../types';
 import Modal from '../../common/Modal';
@@ -7,6 +8,7 @@ import { useI18n } from '../../../hooks/useI18n';
 import { useToast } from '../../common/Toast';
 import { importCoproprieteBatch } from '../../../firebase/services';
 import { saveOrShareBlob } from '../../../utils/nativeBridge';
+import { buildingNeedsOpeningBalances } from '../../../utils/portfolioOverview';
 
 interface ImportCoproprieteModalProps {
   isOpen: boolean;
@@ -84,9 +86,21 @@ const ImportCoproprieteModal: React.FC<ImportCoproprieteModalProps> = ({
 }) => {
   const { tr } = useI18n();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [rawInput, setRawInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [completedImport, setCompletedImport] = useState<{
+    createdLotsCount: number;
+    createdResidentsCount: number;
+    createdArrearsCount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setCompletedImport(null);
+    }
+  }, [isOpen, building.id]);
 
   const existingLotNumbers = useMemo(
     () =>
@@ -243,6 +257,17 @@ const ImportCoproprieteModal: React.FC<ImportCoproprieteModalProps> = ({
     void saveOrShareBlob(blob, `Modele_Import_Copropriete_${building.name.replace(/\s+/g, '_')}.csv`);
   };
 
+  const handleCloseModal = () => {
+    setCompletedImport(null);
+    onClose();
+  };
+
+  const handleGoToOpeningBalances = () => {
+    setCompletedImport(null);
+    onClose();
+    navigate('/financials');
+  };
+
   const handleConfirmImport = async () => {
     if (validRows.length === 0 || isSubmitting) return;
     setIsSubmitting(true);
@@ -267,7 +292,15 @@ const ImportCoproprieteModal: React.FC<ImportCoproprieteModalProps> = ({
         'success',
       );
       setRawInput('');
-      onClose();
+      if (buildingNeedsOpeningBalances(building)) {
+        setCompletedImport({
+          createdLotsCount: res.createdLotsCount,
+          createdResidentsCount: res.createdResidentsCount,
+          createdArrearsCount: res.createdArrearsCount,
+        });
+      } else {
+        handleCloseModal();
+      }
     } catch (err: any) {
       showToast(
         err?.message || tr("Échec de l'importation.", 'فشل الاستيراد.'),
@@ -282,7 +315,7 @@ const ImportCoproprieteModal: React.FC<ImportCoproprieteModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={() => {
-        if (!isSubmitting) onClose();
+        if (!isSubmitting) handleCloseModal();
       }}
       title={tr(
         'Assistant Import Excel / CSV (Lots + Copropriétaires + Arriérés)',
@@ -290,33 +323,101 @@ const ImportCoproprieteModal: React.FC<ImportCoproprieteModalProps> = ({
       )}
       maxWidthClass="max-w-4xl"
       footer={
-        <div className="flex flex-wrap items-center justify-between w-full gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadTemplate}
-            className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline"
-          >
-            {tr('⬇ Télécharger le modèle Excel / CSV', '⬇ تحميل نموذج Excel / CSV')}
-          </button>
-          <div className="flex items-center gap-2 ms-auto">
-            <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
-              {tr('Annuler', 'إلغاء')}
+        completedImport ? (
+          <div className="flex flex-wrap items-center justify-end w-full gap-2">
+            <Button variant="secondary" onClick={handleCloseModal}>
+              {tr('Terminer ici', 'إنهاء هنا')}
             </Button>
-            <Button
-              onClick={() => void handleConfirmImport()}
-              disabled={validRows.length === 0 || isSubmitting}
-            >
-              {isSubmitting
-                ? tr('Importation...', 'جاري الاستيراد...')
-                : tr(
-                    `Importer ${validRows.length} lot(s) valide(s)`,
-                    `استيراد ${validRows.length} وحدة صالحة`,
-                  )}
+            <Button onClick={handleGoToOpeningBalances}>
+              {tr(
+                'Étape suivante : Confirmer les soldes bancaires de départ →',
+                'الخطوة التالية: تأكيد الأرصدة البنكية الافتتاحية ←',
+              )}
             </Button>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between w-full gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline"
+            >
+              {tr('⬇ Télécharger le modèle Excel / CSV', '⬇ تحميل نموذج Excel / CSV')}
+            </button>
+            <div className="flex items-center gap-2 ms-auto">
+              <Button variant="secondary" onClick={handleCloseModal} disabled={isSubmitting}>
+                {tr('Annuler', 'إلغاء')}
+              </Button>
+              <Button
+                onClick={() => void handleConfirmImport()}
+                disabled={validRows.length === 0 || isSubmitting}
+              >
+                {isSubmitting
+                  ? tr('Importation...', 'جاري الاستيراد...')
+                  : tr(
+                      `Importer ${validRows.length} lot(s) valide(s)`,
+                      `استيراد ${validRows.length} وحدة صالحة`,
+                    )}
+              </Button>
+            </div>
+          </div>
+        )
       }
     >
+      {completedImport ? (
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-2">
+            <p className="text-sm font-extrabold">
+              ✓{' '}
+              {tr(
+                `Reprise de la copropriété « ${building.name} » enregistrée avec succès`,
+                `تم تسجيل بيانات الملكية المشتركة « ${building.name} » بنجاح`,
+              )}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+              <div className="p-2.5 rounded-lg bg-white border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                  {tr('Lots créés', 'الوحدات المحدثة')}
+                </span>
+                <span className="font-mono font-extrabold text-base text-teal-900">
+                  {completedImport.createdLotsCount}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                  {tr('Copropriétaires', 'الملاك المشتركون')}
+                </span>
+                <span className="font-mono font-extrabold text-base text-slate-900">
+                  {completedImport.createdResidentsCount}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                  {tr('Arriérés d’ouverture', 'متأخرات الافتتاح')}
+                </span>
+                <span className="font-mono font-extrabold text-base text-amber-800">
+                  {completedImport.createdArrearsCount}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs space-y-1.5">
+            <p className="font-bold text-sm">
+              {tr(
+                'Dernière étape de reprise comptable : confirmez vos soldes bancaires de départ',
+                'الخطوة الأخيرة للانطلاق المحاسبي: تأكيد الأرصدة البنكية الافتتاحية',
+              )}
+            </p>
+            <p className="leading-relaxed text-amber-900">
+              {tr(
+                'Les arriérés importés représentent des créances dues par les copropriétaires (et non de la trésorerie déjà encaissée). Renseignez maintenant le solde réel figurant sur votre relevé bancaire (Fonds de roulement & Fonds de réserve) dans Comptabilité & Quittances pour démarrer avec une trésorerie exacte au centime.',
+                'تمثل المتأخرات المستوردة ديوناً مستحقة على الملاك وليست سيولة محصلة في البنك. يرجى الآن إدخال الرصيد البنكي الفعلي (صندوق التسيير وصندوق الاحتياط) في قسم المحاسبة والوصولات لضمان مطابقة الخزينة لكشف الحساب البنكي.',
+              )}
+            </p>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-4">
         <div className="p-3.5 rounded-xl bg-teal-50/80 border border-teal-200 text-xs text-teal-950 space-y-1.5">
           <p className="font-bold">
@@ -476,6 +577,7 @@ const ImportCoproprieteModal: React.FC<ImportCoproprieteModalProps> = ({
           </div>
         )}
       </div>
+      )}
     </Modal>
   );
 };
