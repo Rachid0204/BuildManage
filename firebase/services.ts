@@ -726,6 +726,16 @@ export const getChargesForBuilding = async (
   return charges.filter((c) => c.buildingId === buildingId);
 };
 
+export const getChargesForBuildings = async (
+  buildingIds: string[],
+): Promise<Charge[]> => {
+  if (buildingIds.length === 0) return [];
+  await syncAllSharedStateFromServer();
+  const idSet = new Set(buildingIds);
+  const charges = readSnapshot<Charge[]>(STORAGE_KEYS.CHARGES, []);
+  return charges.filter((c) => idSet.has(c.buildingId));
+};
+
 export const getChargesForResident = async (
   residentId: string,
 ): Promise<Charge[]> => {
@@ -769,6 +779,16 @@ export const getPaymentProofsForBuilding = async (
   await syncAllSharedStateFromServer();
   const proofs = readSnapshot<PaymentProof[]>(STORAGE_KEYS.PROOFS, []);
   return proofs.filter((p) => p.buildingId === buildingId);
+};
+
+export const getPaymentProofsForBuildings = async (
+  buildingIds: string[],
+): Promise<PaymentProof[]> => {
+  if (buildingIds.length === 0) return [];
+  await syncAllSharedStateFromServer();
+  const idSet = new Set(buildingIds);
+  const proofs = readSnapshot<PaymentProof[]>(STORAGE_KEYS.PROOFS, []);
+  return proofs.filter((p) => idSet.has(p.buildingId));
 };
 
 export const getPaymentProofsForResident = async (
@@ -1174,6 +1194,19 @@ export const getMaintenanceRequestsForBuilding = async (
   const syndics = readSnapshot<Syndic[]>(STORAGE_KEYS.SYNDICS, []);
   return list
     .filter((m) => m.buildingId === buildingId)
+    .map((m) => normalizeMaintenanceRequestApartment(m, syndics));
+};
+
+export const getMaintenanceRequestsForBuildings = async (
+  buildingIds: string[],
+): Promise<MaintenanceRequest[]> => {
+  if (buildingIds.length === 0) return [];
+  await syncAllSharedStateFromServer();
+  const idSet = new Set(buildingIds);
+  const list = readSnapshot<MaintenanceRequest[]>(STORAGE_KEYS.MAINTENANCE, []);
+  const syndics = readSnapshot<Syndic[]>(STORAGE_KEYS.SYNDICS, []);
+  return list
+    .filter((m) => idSet.has(m.buildingId))
     .map((m) => normalizeMaintenanceRequestApartment(m, syndics));
 };
 

@@ -2,6 +2,27 @@ import type { PlatformIssuerProfile, SubscriptionPayment, Syndic } from '../../t
 import { currencyFormatter, jsPDF, numberToFrenchWords, sanitizePdfText, saveOrSharePdf } from './core';
 
 // 14. OFFICIAL MOROCCAN SAAS SUBSCRIPTION INVOICE & CASH RECEIPT PDF (FACTURE / RECU DE CAISSE)
+export function resolveSubscriptionInvoiceClientMeta(
+  payment: SubscriptionPayment,
+  syndic?: Partial<Syndic> | null,
+): string[] {
+  const buyerAddress = payment.syndicAddress ?? syndic?.address;
+  const buyerCity = payment.syndicCity ?? syndic?.city;
+  const buyerIce = payment.syndicIce ?? syndic?.ice;
+  const buyerRc = payment.syndicRc ?? syndic?.rc;
+  const buyerTaxId = payment.syndicTaxId ?? syndic?.taxId;
+  const buyerEmail = payment.syndicEmail || syndic?.email;
+  return [
+    buyerAddress
+      ? `${buyerAddress}${buyerCity ? `, ${buyerCity}` : ''}`
+      : buyerCity || null,
+    buyerIce ? `ICE : ${buyerIce}` : null,
+    buyerRc ? `RC : ${buyerRc}` : null,
+    buyerTaxId ? `IF : ${buyerTaxId}` : null,
+    buyerEmail ? `Email : ${buyerEmail}` : null,
+  ].filter(Boolean) as string[];
+}
+
 export const generateSubscriptionInvoicePDF = (
   payment: SubscriptionPayment,
   syndic?: Partial<Syndic> | null,
@@ -109,17 +130,7 @@ export const generateSubscriptionInvoicePDF = (
   );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  const clientMeta = [
-    syndic?.address
-      ? `${syndic.address}${syndic.city ? `, ${syndic.city}` : ''}`
-      : syndic?.city || null,
-    syndic?.ice ? `ICE : ${syndic.ice}` : null,
-    syndic?.rc ? `RC : ${syndic.rc}` : null,
-    syndic?.taxId ? `IF : ${syndic.taxId}` : null,
-    payment.syndicEmail || syndic?.email
-      ? `Email : ${payment.syndicEmail || syndic?.email}`
-      : null,
-  ].filter(Boolean) as string[];
+  const clientMeta = resolveSubscriptionInvoiceClientMeta(payment, syndic);
   clientMeta.slice(0, 5).forEach((line, idx) => {
     doc.text(sanitizePdfText(line).slice(0, 46), 112, y + 19 + idx * 4.4);
   });

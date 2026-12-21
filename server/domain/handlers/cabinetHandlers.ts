@@ -49,20 +49,32 @@ export function createCabinetHandlers(
     const graceDays =
       resolvePlatformBillingConfig(transactionState).publicConfig
         .commercialPolicy?.gracePeriodDays ?? 0;
+    const inputKeys = Object.keys(input);
+    const isFiscalBillingOnlyUpdate =
+      actor.role === "syndic" &&
+      inputKeys.length > 1 &&
+      inputKeys.every((k) =>
+        ["id", "ice", "rc", "taxId", "address", "city"].includes(k),
+      );
     check(
-      actor.role === "admin" || subscriptionCanWrite(s, graceDays),
+      actor.role === "admin" ||
+        isFiscalBillingOnlyUpdate ||
+        subscriptionCanWrite(s, graceDays),
       "Abonnement expiré : consultation et export disponibles.",
       402,
     );
     const data = SyndicSchema.partial().parse(input);
     if (data.rib && data.rib.trim() !== "")
       check(/^\d{24}$/.test(data.rib.replace(/\s/g, "")), "RIB invalide.", 400);
-    if (data.ice && data.ice.trim() !== "")
+    if (data.ice && data.ice.trim() !== "") {
+      const normalizedIce = data.ice.replace(/\s/g, "");
       check(
-        /^\d{15}$/.test(data.ice.replace(/\s/g, "")),
+        /^\d{15}$/.test(normalizedIce),
         "ICE invalide (15 chiffres requis).",
         400,
       );
+      data.ice = normalizedIce;
+    }
     if (actor.role === "admin") {
       if (input.subscriptionPlan)
         check(

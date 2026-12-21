@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { MessageCircle } from 'lucide-react';
 import type { Building, Quittance, Syndic } from '../../../../types';
 import Card from '../../../common/Card';
 import Button from '../../../common/Button';
@@ -8,6 +9,11 @@ import { generateQuittancePDF } from '../../../../services/pdfOnDemand';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useI18n } from '../../../../hooks/useI18n';
 import { useLegalFramework } from '../../../../hooks/useLegalFramework';
+import {
+  buildQuittanceConfirmationWhatsApp,
+  normalizeMoroccanWhatsAppNumber,
+  openWhatsAppChat,
+} from '../../../../utils/whatsapp';
 import {
   buildPaymentMethodLabels,
   currencyFormatter,
@@ -64,6 +70,25 @@ const QuittancesTab: React.FC<QuittancesTabProps> = ({
     () => computeQuittanceTotals(quittances),
     [quittances],
   );
+
+  const handleSendQuittanceWhatsApp = (quit: Quittance, phone?: string | null) => {
+    if (!phone) return;
+    openWhatsAppChat(
+      phone,
+      buildQuittanceConfirmationWhatsApp({
+        residentName: quit.residentName,
+        buildingName: building.name,
+        lotLabel: `${tr('Lot', 'شقة')} ${quit.apartmentNumber}`,
+        quittanceNumber: quit.quittanceNumber,
+        amountFormatted: currencyFormatter.format(quit.amount),
+        periodLabel: quit.periodCovered,
+        paymentMethodLabel:
+          PAYMENT_METHOD_LABELS[quit.paymentMethod] || quit.paymentMethod,
+        syndicName: syndic?.name || quit.syndicName,
+        isAr,
+      }),
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -188,6 +213,8 @@ const QuittancesTab: React.FC<QuittancesTabProps> = ({
           {filteredQuittances.map((quit) => {
             const apt = building.apartments.find((a) => a.id === quit.apartmentId);
             const res = building.residents.find((r) => r.id === quit.residentId);
+            const canWhatsApp =
+              managed && !quit.voidedAt && Boolean(normalizeMoroccanWhatsAppNumber(res?.phone));
             return (
               <div
                 key={`quit-card-${quit.id}`}
@@ -256,6 +283,17 @@ const QuittancesTab: React.FC<QuittancesTabProps> = ({
                     <QuittanceIcon />
                     <span>{tr('Télécharger PDF', 'تحميل PDF')}</span>
                   </button>
+                  {canWhatsApp && (
+                    <button
+                      type="button"
+                      onClick={() => handleSendQuittanceWhatsApp(quit, res?.phone)}
+                      title={tr('Confirmer la réception par WhatsApp', 'تأكيد استلام الدفعة عبر واتساب')}
+                      className="min-h-[36px] px-3 py-1.5 text-xs text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-300 font-semibold flex items-center gap-1"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp</span>
+                    </button>
+                  )}
                   {managed &&
                     !quit.voidedAt &&
                     quit.paymentId &&
@@ -314,6 +352,8 @@ const QuittancesTab: React.FC<QuittancesTabProps> = ({
               {filteredQuittances.map((quit) => {
                 const apt = building.apartments.find((a) => a.id === quit.apartmentId);
                 const res = building.residents.find((r) => r.id === quit.residentId);
+                const canWhatsApp =
+                  managed && !quit.voidedAt && Boolean(normalizeMoroccanWhatsAppNumber(res?.phone));
                 const reversibleSummary =
                   managed && !quit.voidedAt && quit.paymentId
                     ? reversiblePayments.get(quit.paymentId)
@@ -403,6 +443,17 @@ const QuittancesTab: React.FC<QuittancesTabProps> = ({
                           <QuittanceIcon />
                           <span>{tr('Télécharger PDF', 'تحميل PDF')}</span>
                         </button>
+                        {canWhatsApp && (
+                          <button
+                            type="button"
+                            onClick={() => handleSendQuittanceWhatsApp(quit, res?.phone)}
+                            title={tr('Confirmer la réception par WhatsApp', 'تأكيد استلام الدفعة عبر واتساب')}
+                            className="px-2 py-1 text-xs text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 font-semibold transition-colors flex items-center gap-1"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </button>
+                        )}
                         {reversibleSummary && (
                           <button
                             type="button"

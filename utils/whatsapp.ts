@@ -183,3 +183,34 @@ export function buildMaintenanceOrderWhatsApp(params: {
   }
   return `Bonjour ${providerName},\nOrdre d'intervention pour ${buildingName}${buildingAddress ? ` (${buildingAddress})` : ''} :\n• Objet : ${ticketTitle}\n• Emplacement : ${locationLabel}\n• Priorité : ${priorityLabel}\n• Détails : ${description}\nMerci de confirmer votre passage depuis votre portail prestataire ou par retour de message — ${syndicName || 'Le Syndic'}.`;
 }
+
+export function buildQuittanceConfirmationWhatsApp(params: {
+  residentName: string;
+  buildingName: string;
+  lotLabel: string;
+  quittanceNumber: string;
+  amountFormatted: string;
+  periodLabel: string;
+  paymentMethodLabel?: string;
+  syndicName?: string;
+  isAr?: boolean;
+}): string {
+  const {
+    residentName,
+    buildingName,
+    lotLabel,
+    quittanceNumber,
+    amountFormatted,
+    periodLabel,
+    paymentMethodLabel,
+    syndicName,
+    isAr,
+  } = params;
+  if (isAr) {
+    const methodLine = paymentMethodLabel ? `\n• طريقة الأداء: ${paymentMethodLabel}` : '';
+    return `السلام عليكم ${residentName}،\nنؤكد لكم استلام وتسجيل دفعتكم بإقامة ${buildingName} (${lotLabel}):\n• رقم الوصل الرسمي: ${quittanceNumber}\n• المبلغ المؤدى: ${amountFormatted}\n• الفترة المؤداة: ${periodLabel}${methodLine}\nتجدون وصلكم الرسمي PDF في فضاء الساكن الخاص بكم.\nشكراً لكم — ${syndicName || 'مكتب السنديك'}.`;
+  }
+  const methodLine = paymentMethodLabel ? `\n• Mode de règlement : ${paymentMethodLabel}` : '';
+  return `Bonjour ${residentName},\nNous vous confirmons la bonne réception de votre règlement pour ${buildingName} (${lotLabel}) :\n• Quittance officielle N° : ${quittanceNumber}\n• Montant quittancé : ${amountFormatted}\n• Période réglée : ${periodLabel}${methodLine}\nVotre quittance PDF officielle est disponible dans votre espace résident.\nCordialement — ${syndicName || 'Le Syndic'}.`;
+}
+

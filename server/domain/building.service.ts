@@ -918,11 +918,24 @@ export function activatePlatformSubscription(
       )
     : undefined;
 
+  const cleanOptStr = (val: unknown) =>
+    typeof val === 'string' && val.trim() ? val.trim() : undefined;
+  const syndicIce = cleanOptStr(s.ice);
+  const syndicRc = cleanOptStr(s.rc);
+  const syndicTaxId = cleanOptStr(s.taxId);
+  const syndicAddress = cleanOptStr(s.address);
+  const syndicCity = cleanOptStr(s.city);
+
   const payment: SubscriptionPayment = {
     id: randomUUID(),
     syndicId: s.id,
     ...(s.name ? { syndicName: s.name } : {}),
     ...(s.email ? { syndicEmail: s.email } : {}),
+    ...(syndicIce ? { syndicIce } : {}),
+    ...(syndicRc ? { syndicRc } : {}),
+    ...(syndicTaxId ? { syndicTaxId } : {}),
+    ...(syndicAddress ? { syndicAddress } : {}),
+    ...(syndicCity ? { syndicCity } : {}),
     plan,
     months,
     reference,
@@ -1327,6 +1340,9 @@ function submitSubscriptionBankTransfer(actor: Actor, input: any) {
     syndicId: s.id,
     syndicName: s.name,
     ...(s.email ? { syndicEmail: s.email } : {}),
+    ...(typeof s.ice === "string" && s.ice.trim()
+      ? { syndicIce: s.ice.trim() }
+      : {}),
     plan,
     months,
     amount: pricing.amountMad,

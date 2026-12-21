@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { Building, Syndic, View } from '../../types';
@@ -15,17 +15,21 @@ import {
 } from '../icons/IconComponents';
 import {
   getChargesForBuilding,
+  getChargesForBuildings,
   getPaymentProofsForBuilding,
+  getPaymentProofsForBuildings,
   getMaintenanceRequestsForBuilding,
+  getMaintenanceRequestsForBuildings,
   getQuittancesForBuilding,
 } from '../../firebase/services';
 import { exportBuildingSummaryReportPDF } from '../../services/pdfOnDemand';
+import { computeCabinetPortfolioOverview } from '../../utils/portfolioOverview';
 import { computeBuildingFundBalances, isIncomeTransaction } from '../../utils/security';
 import { isChargeEffectivelyOverdue } from '../../shared/moroccoDate';
 import { useI18n } from '../../hooks/useI18n';
 import { useToast } from '../common/Toast';
 import { useBuilding } from '../../contexts/BuildingContext';
-import { FileDown } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileDown, Search } from 'lucide-react';
 
 interface DashboardProps {
   building: Building;
@@ -69,27 +73,69 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
   const { showToast } = useToast();
   const { setSelectedBuilding } = useBuilding();
   const navigate = useNavigate();
+  const [portfolioSearch, setPortfolioSearch] = useState('');
+  const [showPortfolioTable, setShowPortfolioTable] = useState(false);
 
-  const portfolioSummary = useMemo(() => {
-    const blds = (syndic?.buildings ?? []).filter((b) => !b.archivedAt);
-    if (blds.length <= 1) return null;
-    let totalPortfolioOperating = 0;
-    let totalPortfolioReserve = 0;
-    let totalPortfolioLots = 0;
-    for (const b of blds) {
-      const bal = computeBuildingFundBalances(b);
-      totalPortfolioOperating += bal.operatingBalance;
-      totalPortfolioReserve += bal.reserveBalance;
-      totalPortfolioLots += b.apartments?.length || 0;
-    }
-    return {
-      buildingsCount: blds.length,
-      totalPortfolioOperating,
-      totalPortfolioReserve,
-      totalPortfolioLots,
-      buildings: blds,
-    };
-  }, [syndic]);
+  const activePortfolioBuildings = useMemo(
+    () => (syndic?.buildings ?? []).filter((b) => !b.archivedAt),
+    [syndic?.buildings],
+  );
+  const portfolioBuildingIds = useMemo(
+    () =>
+      activePortfolioBuildings.length > 1
+        ? activePortfolioBuildings.map((b) => b.id)
+        : [],
+    [activePortfolioBuildings],
+  );
+  const portfolioQueryKey = useMemo(
+    () => portfolioBuildingIds.join(','),
+    [portfolioBuildingIds],
+  );
+
+  const { data: portfolioCharges = [] } = useQuery({
+    queryKey: ['portfolioCharges', syndic?.id, portfolioQueryKey],
+    queryFn: () => getChargesForBuildings(portfolioBuildingIds),
+    enabled: portfolioBuildingIds.length > 1,
+  });
+
+  const { data: portfolioProofs = [] } = useQuery({
+    queryKey: ['portfolioProofs', syndic?.id, portfolioQueryKey],
+    queryFn: () => getPaymentProofsForBuildings(portfolioBuildingIds),
+    enabled: portfolioBuildingIds.length > 1,
+  });
+
+  const { data: portfolioMaintenance = [] } = useQuery({
+    queryKey: ['portfolioMaintenance', syndic?.id, portfolioQueryKey],
+    queryFn: () => getMaintenanceRequestsForBuildings(portfolioBuildingIds),
+    enabled: portfolioBuildingIds.length > 1,
+  });
+
+  const portfolioSummary = useMemo(
+    () =>
+      computeCabinetPortfolioOverview(
+        activePortfolioBuildings,
+        portfolioCharges,
+        portfolioProofs,
+        portfolioMaintenance,
+      ),
+    [
+      activePortfolioBuildings,
+      portfolioCharges,
+      portfolioProofs,
+      portfolioMaintenance,
+    ],
+  );
+
+  const filteredPortfolioRows = useMemo(() => {
+    if (!portfolioSummary) return [];
+    const q = portfolioSearch.trim().toLowerCase();
+    if (!q) return portfolioSummary.rows;
+    return portfolioSummary.rows.filter(
+      (row) =>
+        row.building.name.toLowerCase().includes(q) ||
+        (row.building.city || '').toLowerCase().includes(q),
+    );
+  }, [portfolioSummary, portfolioSearch]);
 
   const { data: charges = [] } = useQuery({
     queryKey: ['charges', building.id],
@@ -198,12 +244,12 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
 
   return (
     <div className="space-y-6">
-      {/* Phase 5.1: Multi-Building Portfolio Cockpit for Professional Syndics */}
+      {/* Phase 5.1: Action-Oriented Multi-Building Portfolio Cockpit for Professional Syndics */}
       {portfolioSummary && (
-        <Card className="bg-slate-900 text-white p-4 border border-slate-800 shadow-sm">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+        <Card className="bg-slate-900 text-white p-4 border border-slate-800 shadow-sm space-y-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 border border-teal-500/30 font-bold">
                   {tr('VUE PORTEFEUILLE CABINET', 'نظرة شاملة لمحفظة مكتب السنديك')}
                 </span>
@@ -211,8 +257,26 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
                   {portfolioSummary.buildingsCount} {tr('immeubles gérés', 'عمارات مُسيّرة')} •{' '}
                   {portfolioSummary.totalPortfolioLots} {tr('lots', 'وحدة')}
                 </span>
+                {portfolioSummary.totalPendingProofs > 0 && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    {portfolioSummary.totalPendingProofs}{' '}
+                    {tr('virement(s) à valider', 'تحويلات في انتظار المصادقة')}
+                  </span>
+                )}
+                {portfolioSummary.totalUrgentMaintenance > 0 && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                    {portfolioSummary.totalUrgentMaintenance}{' '}
+                    {tr('urgence(s) technique(s)', 'تدخلات مستعجلة')}
+                  </span>
+                )}
+                {portfolioSummary.buildingsNeedingOpeningBalances > 0 && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">
+                    {portfolioSummary.buildingsNeedingOpeningBalances}{' '}
+                    {tr('solde(s) initial(aux) à confirmer', 'أرصدة افتتاحية للتأكيد')}
+                  </span>
+                )}
               </div>
-              <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
+              <div className="flex flex-wrap items-center gap-4 text-xs pt-0.5">
                 <span>
                   {tr('Trésorerie Globale :', 'الخزينة الإجمالية:')}{' '}
                   <strong className="font-mono text-emerald-400">
@@ -225,28 +289,200 @@ const Dashboard: React.FC<DashboardProps> = ({ building, syndic }) => {
                     {currencyFormatter.format(portfolioSummary.totalPortfolioReserve)}
                   </strong>
                 </span>
+                {portfolioSummary.totalOverdueAmountMad > 0 && (
+                  <span>
+                    {tr('Impayés échus :', 'المتأخرات المستحقة:')}{' '}
+                    <strong className="font-mono text-amber-300">
+                      {currencyFormatter.format(portfolioSummary.totalOverdueAmountMad)}
+                    </strong>
+                  </span>
+                )}
               </div>
             </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {portfolioSummary.buildings.map((b) => {
-                const isCurrent = b.id === building.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSelectedBuilding(b)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all border ${
-                      isCurrent
-                        ? 'bg-teal-500 text-slate-950 border-teal-400'
-                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                    }`}
-                  >
-                    🏢 {b.name}
-                  </button>
-                );
-              })}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {portfolioSummary.buildingsCount > 6 && (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={portfolioSearch}
+                    onChange={(e) => setPortfolioSearch(e.target.value)}
+                    placeholder={tr('Filtrer un immeuble...', 'بحث عن عمارة...')}
+                    className="ps-8 pe-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-teal-400 w-44"
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowPortfolioTable((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-teal-200 border border-slate-700 transition-colors"
+              >
+                <span>
+                  {showPortfolioTable
+                    ? tr('Masquer le comparatif', 'إخفاء المقارنة')
+                    : tr('Comparatif des immeubles', 'مقارنة العمارات')}
+                </span>
+                {showPortfolioTable ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
           </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {filteredPortfolioRows.map((row) => {
+              const b = row.building;
+              const isCurrent = b.id === building.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setSelectedBuilding(b)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all border ${
+                    isCurrent
+                      ? 'bg-teal-500 text-slate-950 border-teal-400'
+                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                  }`}
+                >
+                  <span>🏢 {b.name}</span>
+                  {row.pendingProofsCount > 0 && (
+                    <span
+                      title={tr('Virements à valider', 'تحويلات للمصادقة')}
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                        isCurrent
+                          ? 'bg-slate-950 text-amber-300'
+                          : 'bg-amber-500/25 text-amber-300'
+                      }`}
+                    >
+                      {row.pendingProofsCount}💳
+                    </span>
+                  )}
+                  {row.urgentMaintenanceCount > 0 && (
+                    <span
+                      title={tr('Incidents urgents', 'أعطاب مستعجلة')}
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                        isCurrent
+                          ? 'bg-slate-950 text-rose-300'
+                          : 'bg-rose-500/25 text-rose-300'
+                      }`}
+                    >
+                      {row.urgentMaintenanceCount}!
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {showPortfolioTable && (
+            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/60">
+              <table className="min-w-full divide-y divide-slate-800 text-xs">
+                <thead className="bg-slate-900/90 text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2 text-start">{tr('Immeuble', 'العمارة')}</th>
+                    <th className="px-3 py-2 text-end">{tr('Trésorerie', 'الخزينة')}</th>
+                    <th className="px-3 py-2 text-end">{tr('Fonds Réserve', 'الاحتياط')}</th>
+                    <th className="px-3 py-2 text-end">{tr('Recouvrement', 'التحصيل')}</th>
+                    <th className="px-3 py-2 text-center">{tr('Alertes du jour', 'تنبيهات اليوم')}</th>
+                    <th className="px-3 py-2 text-end">{tr('Accès direct', 'ولوج مباشر')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {filteredPortfolioRows.map((row) => {
+                    const b = row.building;
+                    const isCurrent = b.id === building.id;
+                    return (
+                      <tr
+                        key={`pf-row-${b.id}`}
+                        className={isCurrent ? 'bg-teal-950/40' : 'hover:bg-slate-900/60'}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="font-bold text-white">{b.name}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {b.city || 'Maroc'} · {row.lotsCount} {tr('lots', 'شقق')}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-end font-mono font-semibold text-emerald-400 whitespace-nowrap">
+                          {currencyFormatter.format(row.operatingBalance)}
+                        </td>
+                        <td className="px-3 py-2 text-end font-mono text-indigo-300 whitespace-nowrap">
+                          {currencyFormatter.format(row.reserveBalance)}
+                        </td>
+                        <td className="px-3 py-2 text-end font-mono whitespace-nowrap">
+                          <span className="font-bold text-white">{row.collectionRate}%</span>
+                          {row.overdueAmountMad > 0 && (
+                            <span className="block text-[10px] text-amber-300">
+                              {currencyFormatter.format(row.overdueAmountMad)}{' '}
+                              {tr('impayés', 'متأخرات')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <div className="inline-flex flex-wrap items-center justify-center gap-1">
+                            {row.pendingProofsCount > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold text-[11px]">
+                                {row.pendingProofsCount} {tr('vir.', 'تحويل')}
+                              </span>
+                            )}
+                            {row.openMaintenanceCount > 0 && (
+                              <span
+                                className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                                  row.urgentMaintenanceCount > 0
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                {row.openMaintenanceCount} {tr('inc.', 'عطب')}
+                              </span>
+                            )}
+                            {row.needsOpeningBalances && (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold text-[11px]">
+                                {tr('Solde départ', 'رصيد افتتاحي')}
+                              </span>
+                            )}
+                            {row.pendingProofsCount === 0 &&
+                              row.openMaintenanceCount === 0 &&
+                              !row.needsOpeningBalances && (
+                                <span className="text-[11px] text-emerald-400">
+                                  ✓ {tr('À jour', 'منتظم')}
+                                </span>
+                              )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-end whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedBuilding(b);
+                                navigate('/financials');
+                              }}
+                              className="px-2 py-1 rounded bg-teal-600/30 hover:bg-teal-600/50 text-teal-200 border border-teal-500/40 font-semibold"
+                            >
+                              {tr('Finances', 'المالية')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedBuilding(b);
+                                navigate('/maintenance');
+                              }}
+                              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold"
+                            >
+                              {tr('Travaux', 'الصيانة')}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       )}
 

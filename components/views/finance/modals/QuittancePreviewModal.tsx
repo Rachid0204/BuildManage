@@ -1,4 +1,5 @@
 import React from 'react';
+import { MessageCircle } from 'lucide-react';
 import type { Building, Quittance, Syndic } from '../../../../types';
 import Button from '../../../common/Button';
 import Modal from '../../../common/Modal';
@@ -7,7 +8,16 @@ import { generateQuittancePDF } from '../../../../services/pdfOnDemand';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useI18n } from '../../../../hooks/useI18n';
 import { useLegalFramework } from '../../../../hooks/useLegalFramework';
-import { currencyFormatter, formatRecordedFund } from '../financeConstants';
+import {
+  buildQuittanceConfirmationWhatsApp,
+  normalizeMoroccanWhatsAppNumber,
+  openWhatsAppChat,
+} from '../../../../utils/whatsapp';
+import {
+  buildPaymentMethodLabels,
+  currencyFormatter,
+  formatRecordedFund,
+} from '../financeConstants';
 import type { ReversiblePaymentSummary } from '../financeReportExport';
 import type { ReversePaymentModalRequest } from './ReversePaymentModal';
 
@@ -34,6 +44,12 @@ const QuittancePreviewModal: React.FC<QuittancePreviewModalProps> = ({
   if (!quittance) return null;
 
   const managed = ['admin', 'syndic'].includes(userProfile?.role || '');
+  const resident = building.residents.find((r) => r.id === quittance.residentId);
+  const canSendWhatsApp =
+    managed &&
+    !quittance.voidedAt &&
+    Boolean(normalizeMoroccanWhatsAppNumber(resident?.phone));
+  const paymentMethodLabels = buildPaymentMethodLabels(tr);
   const canReversePayment =
     managed &&
     !quittance.voidedAt &&
@@ -47,6 +63,25 @@ const QuittancePreviewModal: React.FC<QuittancePreviewModalProps> = ({
   const isHistoricalSnapshot = Boolean(
     quittance.legalCitationFr && quittance.legalCitationFr !== legal.citations.statuteShortFr,
   );
+
+  const handleConfirmWhatsApp = () => {
+    if (!resident?.phone) return;
+    openWhatsAppChat(
+      resident.phone,
+      buildQuittanceConfirmationWhatsApp({
+        residentName: quittance.residentName,
+        buildingName: building.name,
+        lotLabel: `${tr('Lot', 'شقة')} ${quittance.apartmentNumber}`,
+        quittanceNumber: quittance.quittanceNumber,
+        amountFormatted: currencyFormatter.format(quittance.amount),
+        periodLabel: quittance.periodCovered,
+        paymentMethodLabel:
+          paymentMethodLabels[quittance.paymentMethod] || quittance.paymentMethod,
+        syndicName: syndic?.name || quittance.syndicName,
+        isAr,
+      }),
+    );
+  };
 
   return (
     <Modal
@@ -85,10 +120,21 @@ const QuittancePreviewModal: React.FC<QuittancePreviewModalProps> = ({
               )}
             </span>
           </div>
-          <div className="flex gap-2 ms-auto">
+          <div className="flex flex-wrap gap-2 ms-auto">
             <Button variant="secondary" onClick={onClose}>
               {tr('Fermer', 'إغلاق')}
             </Button>
+            {canSendWhatsApp && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleConfirmWhatsApp}
+                className="text-emerald-800 border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>{tr('Confirmer WhatsApp', 'تأكيد واتساب')}</span>
+              </Button>
+            )}
             <Button
               onClick={() => {
                 const apt = building.apartments.find((a) => a.id === quittance.apartmentId);
