@@ -1662,6 +1662,25 @@ test('every syndic module renders through an authenticated navigation without br
   expect(errors).toEqual([]);
 });
 
+test('syndic sidebar categories collapse, persist across reload, and auto-expand for the active page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page, 0);
+  await page.goto(base + '/');
+  const sidebar = page.locator('aside').first();
+  const toggle = sidebar.getByTestId('sidebar-group-toggle-gouvernance');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar.getByRole('button', { name: 'Annonces' })).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar.getByRole('button', { name: 'Annonces' })).toHaveCount(0);
+  await page.reload();
+  await expect(sidebar.getByTestId('sidebar-group-toggle-gouvernance')).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar.getByRole('button', { name: 'Annonces' })).toHaveCount(0);
+  await page.goto(base + '/announcements');
+  await expect(sidebar.getByTestId('sidebar-group-toggle-gouvernance')).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar.getByRole('button', { name: 'Annonces' })).toBeVisible();
+});
+
 test('owner and tenant can visit every resident module and cannot enter admin or syndic routes', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
