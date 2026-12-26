@@ -37,6 +37,27 @@ if(process.argv.includes('--firestore'))test('Firestore GC protects active/fresh
  assert.equal((await db.collection('platform_generations/legacy/records').get()).size,0);assert.equal((await db.collection('platform_generations/active/records').get()).size,120);
  }finally{await deleteApp(app);}
 });
+if(process.argv.includes('--firestore'))test('Firestore GC sweeps per-cabinet generations while protecting active and fresh cabinet snapshots',async()=>{
+ assert.ok(process.env.FIRESTORE_EMULATOR_HOST?.startsWith('127.0.0.1:'));
+ const {initializeApp,deleteApp}=await import('firebase-admin/app'),{getFirestore}=await import('firebase-admin/firestore'),{FirestoreRepository}=await import('../server/repository');
+ const app=initializeApp({projectId:'demo-buildmanage'}),db=getFirestore(app,'a5-cabinet-gc-test'),repo=new FirestoreRepository('a5-cabinet-gc-test');
+ try{
+  await db.recursiveDelete(db.collection('cabinets'));await db.doc('platform_internal/lifecycle_gc').delete();
+  await db.doc('cabinets/cab-gc-1').set({revision:3,generation:'active'});
+  for(const [id,date] of [['active',old],['abandoned',old],['fresh',new Date(now).toISOString()]]){
+   await db.doc(`cabinets/cab-gc-1/generations/${id}`).set({createdAt:date,updatedAt:date,complete:id==='active'});
+   const batch=db.batch();for(let i=0;i<120;i++)batch.set(db.doc(`cabinets/cab-gc-1/generations/${id}/records/${i}`),{test:true});await batch.commit();
+  }
+  await repo.cleanupGenerations(now);
+  assert.equal((await db.collection('cabinets/cab-gc-1/generations/active/records').get()).size,120);
+  assert.equal((await db.collection('cabinets/cab-gc-1/generations/fresh/records').get()).size,120);
+  assert.ok((await db.collection('cabinets/cab-gc-1/generations/abandoned/records').get()).size<120);
+  for(let i=0;i<4;i++)await repo.cleanupGenerations(now);
+  assert.equal((await db.collection('cabinets/cab-gc-1/generations/abandoned/records').get()).size,0);
+  assert.equal((await db.doc('cabinets/cab-gc-1/generations/abandoned').get()).exists,false);
+  assert.equal((await db.collection('cabinets/cab-gc-1/generations/active/records').get()).size,120);
+ }finally{await deleteApp(app);}
+});
 test('HTTP scheduler authorization, physical orphan cleanup and expired retry rejection',async()=>{
  const {spawn}=await import('node:child_process'),{createServer}=await import('node:net'),{mkdir,readFile}=await import('node:fs/promises'),{hashPasswordSync}=await import('../utils/security');
  await local(async(repo,dir)=>{

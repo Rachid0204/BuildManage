@@ -547,10 +547,79 @@ export class FirestoreRepository implements StateRepository {
         break;
       }
     }
+
+    let lastCabinetCursor = String(cursors.cabinetCursor || '');
+    let cabDocsEmpty = false;
+    if (deleted < 100) {
+      let cabQuery = this.db
+        .collection('cabinets')
+        .orderBy(FieldPath.documentId())
+        .limit(5);
+      if (cursors.cabinetCursor) {
+        cabQuery = cabQuery.startAfter(cursors.cabinetCursor);
+      }
+      const cabDocs = await cabQuery.get();
+      cabDocsEmpty = cabDocs.empty;
+      let scannedCabinets = 0;
+      for (const cabDoc of cabDocs.docs) {
+        if (deleted >= 100) break;
+        scannedCabinets++;
+        const cabGenerations = await cabDoc.ref
+          .collection('generations')
+          .orderBy(FieldPath.documentId())
+          .limit(50)
+          .get();
+        let partialCabinet = false;
+        for (const candidate of cabGenerations.docs) {
+          if (deleted >= 100) {
+            partialCabinet = true;
+            break;
+          }
+          const claimed = await this.db.runTransaction(async (tx) => {
+            const activeCab = await tx.get(cabDoc.ref);
+            const marker = await tx.get(candidate.ref);
+            const data = marker.data();
+            if (!data || activeCab.data()?.generation === candidate.id) return false;
+            const age = Date.parse(data.updatedAt || data.createdAt);
+            if (
+              data.status !== 'deleting' &&
+              (!Number.isFinite(age) || age > now - GENERATION_RETENTION)
+            ) {
+              return false;
+            }
+            tx.update(candidate.ref, { status: 'deleting' });
+            return true;
+          });
+          if (!claimed) continue;
+          const rows = await candidate.ref
+            .collection('records')
+            .limit(100 - deleted)
+            .get();
+          if (rows.empty) {
+            await candidate.ref.delete();
+            reclaimed++;
+          } else {
+            const batch = this.db.batch();
+            for (const row of rows.docs) batch.delete(row.ref);
+            await batch.commit();
+            deleted += rows.size;
+            partialCabinet = true;
+            break;
+          }
+        }
+        if (partialCabinet) break;
+        lastCabinetCursor = cabDoc.id;
+      }
+      if (cabDocsEmpty || (scannedCabinets === cabDocs.size && cabDocs.size < 5 && lastCabinetCursor === cabDocs.docs.at(-1)?.id)) {
+        lastCabinetCursor = '';
+      }
+    }
+
     await control.set(
       {
         discoveryCursor: discovered.empty ? '' : discovered.docs.at(-1)!.ref.path,
         generationCursor: candidates.empty ? '' : lastCursor,
+        cabinetCursor: cabDocsEmpty ? '' : lastCabinetCursor,
       },
       { merge: true },
     );

@@ -489,6 +489,62 @@ export const getAdminGatewayEvents = async (params?: {
   return { events: data.events || [], total: data.total || 0 };
 };
 
+export interface AdminAccountDeletionEntry {
+  id: string;
+  uid: string;
+  email: string;
+  role: string;
+  displayName?: string;
+  syndicId?: string;
+  reason?: string;
+  status: 'pending' | 'cancelled' | 'completed';
+  requestedAt: string;
+  updatedAt: string;
+  completedAt?: string;
+  completedBy?: string;
+  revokedPushTokens: number;
+}
+
+export const getAdminAccountDeletions = async (params?: {
+  status?: 'pending' | 'cancelled' | 'completed';
+}): Promise<{
+  requests: AdminAccountDeletionEntry[];
+  pendingCount: number;
+  total: number;
+}> => {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  const query = qs.toString();
+  const data = await billingJsonRequest<{
+    ok: boolean;
+    requests: AdminAccountDeletionEntry[];
+    pendingCount: number;
+    total: number;
+  }>(`/api/admin/account-deletions${query ? `?${query}` : ''}`, {
+    method: 'GET',
+    headers: getAuthenticatedRequestHeaders(),
+    cache: 'no-store',
+  });
+  return {
+    requests: data.requests || [],
+    pendingCount: data.pendingCount || 0,
+    total: data.total || 0,
+  };
+};
+
+export const completeAdminAccountDeletion = async (
+  requestId: string,
+): Promise<{ ok: boolean; request: AdminAccountDeletionEntry }> => {
+  return billingJsonRequest<{ ok: boolean; request: AdminAccountDeletionEntry }>(
+    `/api/admin/account-deletions/${encodeURIComponent(requestId)}/complete`,
+    {
+      method: 'POST',
+      headers: getAuthenticatedRequestHeaders(),
+      body: '{}',
+    },
+  );
+};
+
 export const sendCabinetRenewalReminder = async (
   syndicId: string,
 ): Promise<{

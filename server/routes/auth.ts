@@ -21,7 +21,7 @@ import { createIdentityAction } from "../identity";
 import { resolveLegalFramework } from "../../shared/legalFramework";
 import { assertIdentityReady, queueFirebaseMutation } from "../identityMutations";
 import { deliverOutbox, mailIsConfigured } from "../mailer";
-import { appendAudit } from "../operations";
+import { appendAudit, OperationError } from "../operations";
 import { hashPassword, verifyPassword } from "../passwords";
 import {
   listUserDeviceTokens,
@@ -38,11 +38,13 @@ import type {
   ExtractAndVerifyCallerFn,
   HasValidCallerCredentialFn,
   ServerStore,
+  WrapFn,
   WrappedApi,
 } from "./types";
 
 export interface AuthRoutesDeps {
   api: WrappedApi;
+  wrap: WrapFn;
   repository: StateRepository;
   sharedStore: ServerStore;
   loginGuard: LoginAttemptGuard;
@@ -70,10 +72,10 @@ export interface AuthSessionRoutesDeps {
 export function registerAuthRoutes(app: express.Express, deps: AuthRoutesDeps) {
   const {
     api,
+    wrap,
     repository,
     sharedStore,
     loginGuard,
-    hasValidCallerCredential,
     extractAndVerifyCaller,
     verifiedFirebaseIdentity,
     lookupCandidateProfilesInStore,
@@ -82,35 +84,26 @@ export function registerAuthRoutes(app: express.Express, deps: AuthRoutesDeps) {
   } = deps;
 
   // Mobile Push Notification Device Token Registry (FCM / APNs)
-  app.get("/api/devices/push-token", async (req, res) => {
-    if (!(await hasValidCallerCredential(req))) {
-      return res.status(401).json({ ok: false, error: "Authentification requise." });
-    }
-    try {
+  app.get(
+    "/api/devices/push-token",
+    wrap(async (req, res) => {
       const outcome = await repository.transaction(async (state) => {
         const caller = await extractAndVerifyCaller(req, state);
-        if (!caller) return { status: 401, body: { ok: false, error: "Authentification requise." } };
+        if (!caller) throw new OperationError("Authentification requise.", 401);
         const tokens = listUserDeviceTokens(state, caller.uid);
         return {
-          status: 200,
-          body: {
-            ok: true,
-            count: tokens.length,
-            platforms: [...new Set(tokens.map((t) => t.platform))],
-          },
+          ok: true,
+          count: tokens.length,
+          platforms: [...new Set(tokens.map((t) => t.platform))],
         };
       });
-      return res.status(outcome.status).json(outcome.body);
-    } catch {
-      return res.status(500).json({ ok: false, error: "Impossible de lire les appareils enregistrés." });
-    }
-  });
+      return res.json(outcome);
+    }, false),
+  );
 
-  app.post("/api/devices/push-token", async (req, res) => {
-    if (!(await hasValidCallerCredential(req))) {
-      return res.status(401).json({ ok: false, error: "Authentification requise." });
-    }
-    try {
+  app.post(
+    "/api/devices/push-token",
+    wrap(async (req, res) => {
       const token = sanitizePushToken(req.body?.token);
       const platform = sanitizePushPlatform(req.body?.platform);
       const deviceLabel =
@@ -119,9 +112,9 @@ export function registerAuthRoutes(app: express.Express, deps: AuthRoutesDeps) {
           : undefined;
       const outcome = await repository.transaction(async (state) => {
         const caller = await extractAndVerifyCaller(req, state);
-        if (!caller) return { status: 401, body: { ok: false, error: "Authentification requise." } };
+        if (!caller) throw new OperationError("Authentification requise.", 401);
         if (!token || !platform) {
-          return { status: 400, body: { ok: false, error: "Jeton push ou plateforme invalide." } };
+          throw new OperationError("Jeton push ou plateforme invalide.", 400);
         }
         const record = registerDeviceToken(state, {
           uid: caller.uid,
@@ -130,78 +123,70 @@ export function registerAuthRoutes(app: express.Express, deps: AuthRoutesDeps) {
           deviceLabel,
         });
         return {
-          status: 200,
-          body: { ok: true, platform: record.platform, updatedAt: record.updatedAt },
+          ok: true,
+          platform: record.platform,
+          updatedAt: record.updatedAt,
         };
       });
-      return res.status(outcome.status).json(outcome.body);
-    } catch (err: any) {
-      return res.status(400).json({ ok: false, error: err?.message || "Enregistrement du jeton push impossible." });
-    }
-  });
+      return res.json(outcome);
+    }, false),
+  );
 
-  app.delete("/api/devices/push-token", async (req, res) => {
-    if (!(await hasValidCallerCredential(req))) {
-      return res.status(401).json({ ok: false, error: "Authentification requise." });
-    }
-    try {
-      const rawToken = typeof req.body?.token === "string" ? req.body.token.trim() : undefined;
+  app.delete(
+    "/api/devices/push-token",
+    wrap(async (req, res) => {
+      const rawToken =
+        typeof req.body?.token === "string" ? req.body.token.trim() : undefined;
       const outcome = await repository.transaction(async (state) => {
         const caller = await extractAndVerifyCaller(req, state);
-        if (!caller) return { status: 401, body: { ok: false, error: "Authentification requise." } };
+        if (!caller) throw new OperationError("Authentification requise.", 401);
         if (rawToken && rawToken !== "*" && !sanitizePushToken(rawToken)) {
-          return { status: 400, body: { ok: false, error: "Jeton push invalide." } };
+          throw new OperationError("Jeton push invalide.", 400);
         }
-        const removed = unregisterDeviceToken(state, { uid: caller.uid, token: rawToken });
-        return { status: 200, body: { ok: true, removed } };
+        const removed = unregisterDeviceToken(state, {
+          uid: caller.uid,
+          token: rawToken,
+        });
+        return { ok: true, removed };
       });
-      return res.status(outcome.status).json(outcome.body);
-    } catch {
-      return res.status(500).json({ ok: false, error: "Suppression du jeton push impossible." });
-    }
-  });
+      return res.json(outcome);
+    }, false),
+  );
 
   // Account Deletion Requests (CNDP data privacy, Apple App Store Guideline 5.1.1(v), Google Play Data Safety)
-  app.get("/api/account/deletion-request", async (req, res) => {
-    if (!(await hasValidCallerCredential(req))) {
-      return res.status(401).json({ ok: false, error: "Authentification requise." });
-    }
-    try {
+  app.get(
+    "/api/account/deletion-request",
+    wrap(async (req, res) => {
       const outcome = await repository.transaction(async (state) => {
         const caller = await extractAndVerifyCaller(req, state);
-        if (!caller) return { status: 401, body: { ok: false, error: "Authentification requise." } };
+        if (!caller) throw new OperationError("Authentification requise.", 401);
         const active = getActiveAccountDeletionRequest(state, caller.uid);
         return {
-          status: 200,
-          body: {
-            ok: true,
-            request: active
-              ? {
-                  id: active.id,
-                  status: active.status,
-                  requestedAt: active.requestedAt,
-                  revokedPushTokens: active.revokedPushTokens,
-                }
-              : null,
-          },
+          ok: true,
+          request: active
+            ? {
+                id: active.id,
+                status: active.status,
+                requestedAt: active.requestedAt,
+                revokedPushTokens: active.revokedPushTokens,
+              }
+            : null,
         };
       });
-      return res.status(outcome.status).json(outcome.body);
-    } catch {
-      return res.status(500).json({ ok: false, error: "Lecture du statut de suppression impossible." });
-    }
-  });
+      return res.json(outcome);
+    }, false),
+  );
 
-  app.post("/api/account/deletion-request", async (req, res) => {
-    if (!(await hasValidCallerCredential(req))) {
-      return res.status(401).json({ ok: false, error: "Authentification requise." });
-    }
-    try {
-      const confirmEmail = typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail : "";
-      const reason = typeof req.body?.reason === "string" ? req.body.reason : undefined;
+  app.post(
+    "/api/account/deletion-request",
+    wrap(async (req, res) => {
+      const confirmEmail =
+        typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail : "";
+      const reason =
+        typeof req.body?.reason === "string" ? req.body.reason : undefined;
       const outcome = await repository.transaction(async (state) => {
         const caller = await extractAndVerifyCaller(req, state);
-        if (!caller) return { status: 401, body: { ok: false, error: "Authentification requise." } };
+        if (!caller) throw new OperationError("Authentification requise.", 401);
         const result = submitAccountDeletionRequest(state, {
           uid: caller.uid,
           email: caller.email || "",
@@ -211,7 +196,7 @@ export function registerAuthRoutes(app: express.Express, deps: AuthRoutesDeps) {
           reason,
         });
         if (!result.ok) {
-          return { status: result.status, body: { ok: false, error: result.error } };
+          throw new OperationError(result.error, result.status);
         }
         return {
           status: result.alreadyPending ? 200 : 201,
@@ -231,27 +216,21 @@ export function registerAuthRoutes(app: express.Express, deps: AuthRoutesDeps) {
         void deliverOutbox(repository, 2).catch(() => {});
       }
       return res.status(outcome.status).json(outcome.body);
-    } catch {
-      return res.status(500).json({ ok: false, error: "Enregistrement de la demande de suppression impossible." });
-    }
-  });
+    }, false),
+  );
 
-  app.delete("/api/account/deletion-request", async (req, res) => {
-    if (!(await hasValidCallerCredential(req))) {
-      return res.status(401).json({ ok: false, error: "Authentification requise." });
-    }
-    try {
+  app.delete(
+    "/api/account/deletion-request",
+    wrap(async (req, res) => {
       const outcome = await repository.transaction(async (state) => {
         const caller = await extractAndVerifyCaller(req, state);
-        if (!caller) return { status: 401, body: { ok: false, error: "Authentification requise." } };
+        if (!caller) throw new OperationError("Authentification requise.", 401);
         const { cancelled } = cancelAccountDeletionRequest(state, caller.uid);
-        return { status: 200, body: { ok: true, cancelled } };
+        return { ok: true, cancelled };
       });
-      return res.status(outcome.status).json(outcome.body);
-    } catch {
-      return res.status(500).json({ ok: false, error: "Annulation de la demande impossible." });
-    }
-  });
+      return res.json(outcome);
+    }, false),
+  );
 
   // Server-side authentication endpoint for Syndics, Residents (Email or CIN), and Providers (Prestataires)
   // Allows unauthenticated clients (new browser, incognito, mobile) to verify credentials against sharedStore

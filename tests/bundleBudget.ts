@@ -1,8 +1,8 @@
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 type Chunk = {file:string;entry:boolean;dynamic:boolean;imports:string[];dynamicImports:string[];modules:string[]};
-const chunks:Chunk[] = JSON.parse(readFileSync('dist/bundle-audit.json','utf8'));
+const chunks:Chunk[] = JSON.parse(readFileSync('.cache/bundle-audit.json','utf8'));
 const byFile = new Map(chunks.map(c=>[c.file,c]));
 const initial = new Set<string>();
 function visit(file:string) { if(initial.has(file))return; initial.add(file); byFile.get(file)?.imports.forEach(visit); }
@@ -10,11 +10,13 @@ chunks.filter(c=>c.entry).forEach(c=>visit(c.file));
 const files=['index.html',...readdirSync('dist/assets').filter(f=>/\.(js|css)$/.test(f)).map(f=>'assets/'+f)];
 const report=files.map(file=>{const data=readFileSync('dist/'+file);return {file,bytes:data.length,gzip:gzipSync(data).length,initial:initial.has(file)};});
 console.table(report);
-writeFileSync('dist/bundle-sizes.json',JSON.stringify(report,null,2));
+mkdirSync('.cache',{recursive:true});
+writeFileSync('.cache/bundle-sizes.json',JSON.stringify(report,null,2));
 let failed=0,passed=0;
 function check(name:string,fn:()=>void){try{fn();console.log('PASS:',name);passed++;}catch(e){console.error('FAIL:',name,(e as Error).message);failed++;}}
 const size=(f:string)=>report.find(r=>r.file===f)!.gzip;
 const modules=[...initial].flatMap(f=>byFile.get(f)?.modules||[]);
+check('public dist/ excludes internal bundle-audit.json and bundle-sizes.json',()=>assert.ok(!existsSync('dist/bundle-audit.json')&&!existsSync('dist/bundle-sizes.json')));
 check('initial JavaScript graph <= 250 KiB gzip',()=>assert.ok([...initial].reduce((n,f)=>n+size(f),0)<=250*1024));
 check('entry JavaScript <= 100 KiB gzip',()=>chunks.filter(c=>c.entry).forEach(c=>assert.ok(size(c.file)<=100*1024)));
 check('PDF libraries and fonts are absent from initial graph',()=>assert.ok(!modules.some(m=>/jspdf|html2canvas|pdfFonts|pdfService|services\/pdf\//.test(m))));
