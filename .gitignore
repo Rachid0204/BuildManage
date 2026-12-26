@@ -34,6 +34,8 @@ dist-ssr
 *.sw?
 
 dist-server/
+.cache/
+Facture_*.pdf
 *-debug.log
 *.enc.json
 test-results/

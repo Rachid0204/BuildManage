@@ -1284,6 +1284,7 @@ async function startServer() {
 
   registerAuthRoutes(app, {
     api,
+    wrap,
     repository,
     sharedStore,
     loginGuard,

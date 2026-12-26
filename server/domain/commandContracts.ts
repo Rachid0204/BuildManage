@@ -228,11 +228,7 @@ const backendArguments = {
   ]),
   deleteMarketplaceItem: z.tuple([z.string()]),
 } satisfies {
-  [K in keyof BackendMethods]: z.ZodType<
-    Parameters<BackendMethods[K]>,
-    z.ZodTypeDef,
-    unknown
-  >;
+  [K in keyof BackendMethods]: z.ZodType<Parameters<BackendMethods[K]>>;
 };
 // Historical receipts may refer to operations removed from today's dispatch table.
 export const CommandIdentitySchema = z.object({
@@ -332,6 +328,6 @@ export function parseBackendCommand(
   // a dynamically indexed schema with its discriminant without this assertion.
   const schema = backendArguments[name];
   const padded = [...args];
-  while (padded.length < schema.items.length) padded.push(undefined);
+  while (padded.length < schema.def.items.length) padded.push(undefined);
   return { operation: name, args: schema.parse(padded) } as BackendCommand;
 }

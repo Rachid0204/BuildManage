@@ -42,7 +42,7 @@ function check(
 ): asserts condition {
   if (!condition) throw new OperationError(message, status);
 }
-const object = (value: any) => z.record(z.unknown()).parse(value);
+const object = (value: any) => z.record(z.string(), z.unknown()).parse(value);
 const str = (value: any, max = 3000) => z.string().min(1).max(max).parse(value);
 const pick = (value: any, keys: string[]) =>
   Object.fromEntries(

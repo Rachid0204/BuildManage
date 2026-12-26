@@ -23,8 +23,9 @@ import {
   resolvePlatformBillingConfig,
   updatePlatformBillingConfig,
 } from "../paypalBilling";
-import type { StateRepository } from "../repository";
-import { PLANS } from "../../shared/domain/subscription";
+import type { State, StateRepository } from "../repository";
+import { resolveScopedRevision } from "../tenantPartition";
+import { PLANS, countActiveBuildings } from "../../shared/domain/subscription";
 import type {
   AdminBillingConfigUpdateInput,
   SubscriptionPlan,
@@ -429,6 +430,14 @@ export function registerSubscriptionRoutes(
             403,
           );
         }
+        const activeBuildings = countActiveBuildings(s.buildings);
+        const planLimit = PLANS[body.plan].buildings;
+        if (activeBuildings > planLimit) {
+          throw new OperationError(
+            `Impossible de passer au forfait ${body.plan} : ${activeBuildings} immeuble(s) actif(s) pour une limite de ${planLimit}.`,
+            409,
+          );
+        }
         const billing = resolvePlatformBillingConfig(state);
         if (!billing.paypalSecrets.enabled) {
           throw new OperationError(
@@ -520,6 +529,9 @@ export function registerSubscriptionRoutes(
     methodHint: z.enum(["paypal", "card"]).optional(),
   });
 
+  const callerScopedSyndicId = (caller: AuthCallerContext): string | undefined =>
+    caller.role !== "admin" && caller.syndicId ? caller.syndicId : undefined;
+
   app.post(
     "/api/subscription/paypal/capture-order",
     wrap(async (req, res) => {
@@ -592,7 +604,8 @@ export function registerSubscriptionRoutes(
             alreadyCaptured: true as const,
             payment: existing,
             store: filterStoreForCaller(state, caller),
-            revision: state.__revision || 0,
+            stateRef: state,
+            scopedSyndicId: callerScopedSyndicId(caller),
           };
         }
         if (
@@ -613,6 +626,16 @@ export function registerSubscriptionRoutes(
           return {
             alreadyRefundedOrVoided: true as const,
           };
+        }
+        if (mappedIntent?.plan && mappedIntent.plan in PLANS) {
+          const activeBuildings = countActiveBuildings(s.buildings);
+          const planLimit = PLANS[mappedIntent.plan as SubscriptionPlan].buildings;
+          if (activeBuildings > planLimit) {
+            throw new OperationError(
+              `Impossible de passer au forfait ${mappedIntent.plan} : ${activeBuildings} immeuble(s) actif(s) pour une limite de ${planLimit}. Archivez des immeubles avant de changer de forfait.`,
+              409,
+            );
+          }
         }
         const billing = resolvePlatformBillingConfig(state);
         if (!billing.paypalSecrets.enabled) {
@@ -647,30 +670,42 @@ export function registerSubscriptionRoutes(
           alreadyCaptured: true,
           payment: preflight.payment,
           store: preflight.store,
-          revision: preflight.revision,
+          revision: resolveScopedRevision(preflight.stateRef, preflight.scopedSyndicId),
         });
       }
 
       if (!preflight.hasMappedIntent) {
-        // Crash-recovery path: verify ownership via read-only GET order before capturing funds.
+        // Crash-recovery path: verify ownership and plan capacity via read-only GET order before capturing funds.
         const remoteOrder = await getPayPalOrder(preflight.creds, body.orderId);
-        const ownerVerified = await repository.transaction(async (state) => {
+        await repository.transaction(async (state) => {
           const recoveredIntent = remoteOrder.customId
             ? state.__paypalIntents?.[remoteOrder.customId]
             : undefined;
-          return Boolean(
-            recoveredIntent &&
-              recoveredIntent.syndicId === body.syndicId &&
-              recoveredIntent.status !== "refunded" &&
-              recoveredIntent.status !== "reversed",
+          if (
+            !recoveredIntent ||
+            recoveredIntent.syndicId !== body.syndicId ||
+            recoveredIntent.status === "refunded" ||
+            recoveredIntent.status === "reversed"
+          ) {
+            throw new OperationError(
+              "Commande PayPal introuvable ou non autorisée pour ce cabinet.",
+              403,
+            );
+          }
+          const cab = (state.syndik_prod_syndics_v1 || []).find(
+            (c: any) => c.id === body.syndicId,
           );
+          if (cab && recoveredIntent.plan && recoveredIntent.plan in PLANS) {
+            const activeBuildings = countActiveBuildings(cab.buildings);
+            const planLimit = PLANS[recoveredIntent.plan as SubscriptionPlan].buildings;
+            if (activeBuildings > planLimit) {
+              throw new OperationError(
+                `Impossible de passer au forfait ${recoveredIntent.plan} : ${activeBuildings} immeuble(s) actif(s) pour une limite de ${planLimit}. Archivez des immeubles avant de changer de forfait.`,
+                409,
+              );
+            }
+          }
         });
-        if (!ownerVerified) {
-          throw new OperationError(
-            "Commande PayPal introuvable ou non autorisée pour ce cabinet.",
-            403,
-          );
-        }
       }
 
       const capture = await capturePayPalOrder(preflight.creds, body.orderId);
@@ -710,7 +745,8 @@ export function registerSubscriptionRoutes(
             alreadyCaptured: true,
             payment: existing,
             store: filterStoreForCaller(state, caller),
-            revision: state.__revision || 0,
+            stateRef: state as State,
+            scopedSyndicId: callerScopedSyndicId(caller),
           };
         }
 
@@ -795,7 +831,8 @@ export function registerSubscriptionRoutes(
           alreadyCaptured: false,
           payment,
           store: filterStoreForCaller(state, caller),
-          revision: (state.__revision || 0) + 1,
+          stateRef: state as State,
+          scopedSyndicId: callerScopedSyndicId(caller),
         };
       });
 
@@ -811,7 +848,7 @@ export function registerSubscriptionRoutes(
         alreadyCaptured: finalized.alreadyCaptured,
         payment: finalized.payment,
         store: finalized.store,
-        revision: finalized.revision,
+        revision: resolveScopedRevision(finalized.stateRef, finalized.scopedSyndicId),
       });
     }, false),
   );

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Tag } from 'lucide-react';
 import { useI18n } from '../../../hooks/useI18n';
-import { PLAN_CATALOG } from '../../../utils/subscriptionPolicy';
+import { PLAN_CATALOG, PLANS, countActiveBuildings } from '../../../utils/subscriptionPolicy';
 import type { PublicPlatformBillingConfig, SubscriptionPlan, Syndic } from '../../../types';
 import { DURATIONS, getMultiMonthDiscountPct } from './subscriptionPricing';
 
@@ -56,6 +56,7 @@ const PlanDurationPromoSelector: React.FC<PlanDurationPromoSelectorProps> = ({
   onClearPromo: handleClearPromo,
 }) => {
   const { tr, language } = useI18n();
+  const activeBuildingsCount = countActiveBuildings(syndic.buildings);
 
   return (
     <div className="space-y-3">
@@ -72,15 +73,30 @@ const PlanDurationPromoSelector: React.FC<PlanDurationPromoSelectorProps> = ({
         {(['starter', 'professional', 'enterprise'] as const).map((planId) => {
           const entry = PLAN_CATALOG[planId];
           const active = selectedPlan === planId;
+          const planLimit = PLANS[planId].buildings;
+          const overCapacity = activeBuildingsCount > planLimit;
           return (
             <button
               key={planId}
               type="button"
-              onClick={() => setSelectedPlan(planId)}
+              disabled={overCapacity}
+              onClick={() => {
+                if (!overCapacity) setSelectedPlan(planId);
+              }}
+              title={
+                overCapacity
+                  ? tr(
+                      `${activeBuildingsCount} immeubles actifs (limite ${planLimit})`,
+                      `${activeBuildingsCount} عمارات نشطة (الحد الأقصى ${planLimit})`,
+                    )
+                  : undefined
+              }
               className={`p-3 rounded-xl border text-start transition-all ${
-                active
-                  ? 'border-teal-700 bg-teal-50/70 ring-2 ring-teal-600/20'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
+                overCapacity
+                  ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                  : active
+                    ? 'border-teal-700 bg-teal-50/70 ring-2 ring-teal-600/20'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -97,6 +113,14 @@ const PlanDurationPromoSelector: React.FC<PlanDurationPromoSelectorProps> = ({
                   /{tr('mois', 'شهر')}
                 </span>
               </div>
+              {overCapacity && (
+                <div className="mt-1 text-[10px] font-semibold text-amber-800">
+                  {tr(
+                    `${activeBuildingsCount} immeubles actifs > max ${planLimit}`,
+                    `${activeBuildingsCount} عمارات نشطة > الحد ${planLimit}`,
+                  )}
+                </div>
+              )}
             </button>
           );
         })}

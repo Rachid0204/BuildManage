@@ -78,25 +78,27 @@ const EXPECTED_PRODUCTION_AND_TEST_STACK: StackEntry[] = [
   { index: 47, kind: 'route', methods: ['GET'], path: '/api/admin/audit-logs', handlers: 1 },
   { index: 48, kind: 'route', methods: ['GET'], path: '/api/admin/gateway-events', handlers: 1 },
   { index: 49, kind: 'route', methods: ['POST'], path: '/api/admin/cabinets/:id/send-reminder', handlers: 1 },
-  { index: 50, kind: 'route', methods: ['POST'], path: '/api/operations/status', handlers: 1 },
-  { index: 51, kind: 'route', methods: ['POST'], path: '/api/commands', handlers: 1 },
-  { index: 52, kind: 'route', methods: ['GET'], path: '/api/auth/session', handlers: 1 },
-  { index: 53, kind: 'route', methods: ['POST'], path: '/api/auth/logout', handlers: 1 },
-  { index: 54, kind: 'route', methods: ['GET'], path: '/api/legal-framework', handlers: 1 },
-  { index: 55, kind: 'route', methods: ['GET'], path: '/api/reports', handlers: 1 },
-  { index: 56, kind: 'route', methods: ['GET'], path: '/api/archives', handlers: 1 },
-  { index: 57, kind: 'route', methods: ['GET'], path: '/api/ready', handlers: 1 },
-  { index: 58, kind: 'route', methods: ['GET'], path: '/api/diagnostics', handlers: 1 },
-  { index: 59, kind: 'route', methods: ['POST'], path: '/api/jobs/lifecycle', handlers: 1 },
-  { index: 60, kind: 'route', methods: ['POST'], path: '/api/jobs/monthly-charges', handlers: 1 },
-  { index: 61, kind: 'route', methods: ['GET'], path: '/api/billing-runs', handlers: 1 },
-  { index: 62, kind: 'route', methods: ['POST'], path: '/api/billing-runs/retry', handlers: 1 },
-  { index: 63, kind: 'route', methods: ['POST'], path: '/api/jobs/outbox', handlers: 1 },
-  { index: 64, kind: 'route', methods: ['POST'], path: '/api/jobs/overdue', handlers: 1 },
-  { index: 65, kind: 'route', methods: ['POST'], path: '/api/shared-state', handlers: 1 },
-  { index: 66, kind: 'route', methods: ['POST'], path: '/api/shared-state/reset', handlers: 1 },
-  { index: 67, kind: 'middleware', name: 'serveStatic', path: null },
-  { index: 68, kind: 'route', methods: ['GET'], path: '*all', handlers: 1 },
+  { index: 50, kind: 'route', methods: ['GET'], path: '/api/admin/account-deletions', handlers: 1 },
+  { index: 51, kind: 'route', methods: ['POST'], path: '/api/admin/account-deletions/:id/complete', handlers: 1 },
+  { index: 52, kind: 'route', methods: ['POST'], path: '/api/operations/status', handlers: 1 },
+  { index: 53, kind: 'route', methods: ['POST'], path: '/api/commands', handlers: 1 },
+  { index: 54, kind: 'route', methods: ['GET'], path: '/api/auth/session', handlers: 1 },
+  { index: 55, kind: 'route', methods: ['POST'], path: '/api/auth/logout', handlers: 1 },
+  { index: 56, kind: 'route', methods: ['GET'], path: '/api/legal-framework', handlers: 1 },
+  { index: 57, kind: 'route', methods: ['GET'], path: '/api/reports', handlers: 1 },
+  { index: 58, kind: 'route', methods: ['GET'], path: '/api/archives', handlers: 1 },
+  { index: 59, kind: 'route', methods: ['GET'], path: '/api/ready', handlers: 1 },
+  { index: 60, kind: 'route', methods: ['GET'], path: '/api/diagnostics', handlers: 1 },
+  { index: 61, kind: 'route', methods: ['POST'], path: '/api/jobs/lifecycle', handlers: 1 },
+  { index: 62, kind: 'route', methods: ['POST'], path: '/api/jobs/monthly-charges', handlers: 1 },
+  { index: 63, kind: 'route', methods: ['GET'], path: '/api/billing-runs', handlers: 1 },
+  { index: 64, kind: 'route', methods: ['POST'], path: '/api/billing-runs/retry', handlers: 1 },
+  { index: 65, kind: 'route', methods: ['POST'], path: '/api/jobs/outbox', handlers: 1 },
+  { index: 66, kind: 'route', methods: ['POST'], path: '/api/jobs/overdue', handlers: 1 },
+  { index: 67, kind: 'route', methods: ['POST'], path: '/api/shared-state', handlers: 1 },
+  { index: 68, kind: 'route', methods: ['POST'], path: '/api/shared-state/reset', handlers: 1 },
+  { index: 69, kind: 'middleware', name: 'serveStatic', path: null },
+  { index: 70, kind: 'route', methods: ['GET'], path: '*all', handlers: 1 },
 ];
 
 function inspectServerStack(nodeEnv: 'test' | 'development'): StackEntry[] {
@@ -159,15 +161,15 @@ function inspectServerStack(nodeEnv: 'test' | 'development'): StackEntry[] {
 
 test('Express middleware and route stack order, methods, paths and positions match baseline identically', () => {
   const testStack = inspectServerStack('test');
-  assert.equal(testStack.length, 69);
-  assert.equal(testStack.filter((entry) => entry.kind === 'route').length, 60);
+  assert.equal(testStack.length, 71);
+  assert.equal(testStack.filter((entry) => entry.kind === 'route').length, 62);
   assert.deepEqual(testStack, EXPECTED_PRODUCTION_AND_TEST_STACK);
 
   const devStack = inspectServerStack('development');
-  assert.equal(devStack.length, 68);
-  assert.deepEqual(devStack.slice(0, 67), EXPECTED_PRODUCTION_AND_TEST_STACK.slice(0, 67));
-  assert.deepEqual(devStack[67], {
-    index: 67,
+  assert.equal(devStack.length, 70);
+  assert.deepEqual(devStack.slice(0, 69), EXPECTED_PRODUCTION_AND_TEST_STACK.slice(0, 69));
+  assert.deepEqual(devStack[69], {
+    index: 69,
     kind: 'middleware',
     name: 'app',
     path: null,

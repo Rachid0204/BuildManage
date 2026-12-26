@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { State } from './repository';
 import { mailIsConfigured, queueMail } from './mailer';
 import { unregisterDeviceToken } from './pushNotifications';
+import { resolvePlatformBillingConfig } from './paypalBilling';
 import { resolveLegalFramework } from '../shared/legalFramework';
+import { BRAND_SUPPORT_EMAIL } from '../utils/brand';
 
 export interface AccountDeletionRequestRecord {
   id: string;
@@ -15,6 +17,8 @@ export interface AccountDeletionRequestRecord {
   status: 'pending' | 'cancelled' | 'completed';
   requestedAt: string;
   updatedAt: string;
+  completedAt?: string;
+  completedBy?: string;
   revokedPushTokens: number;
 }
 
@@ -37,6 +41,15 @@ export function getActiveAccountDeletionRequest(
     list.find((entry) => entry && entry.uid === uid && entry.status === 'pending') ||
     null
   );
+}
+
+export function listAccountDeletionRequests(
+  state: State,
+  statusFilter?: 'pending' | 'cancelled' | 'completed',
+): AccountDeletionRequestRecord[] {
+  return [...getDeletionList(state)]
+    .filter((entry) => Boolean(entry) && (!statusFilter || entry.status === statusFilter))
+    .sort((a, b) => String(b.requestedAt || '').localeCompare(String(a.requestedAt || '')));
 }
 
 export function submitAccountDeletionRequest(
@@ -108,6 +121,40 @@ export function submitAccountDeletionRequest(
 
   getDeletionList(state).push(record);
 
+  // Notify platform administrators in-portal and append audit trail entry
+  const adminUsers = (state.syndik_prod_registered_users_v1 || []).filter(
+    (u: any) => !u?.disabled && u?.profile?.role === 'admin' && u?.uid,
+  );
+  if (adminUsers.length > 0) {
+    const notifs = (state.syndik_prod_notifications_v1 ??= []);
+    for (const adminUser of adminUsers) {
+      notifs.push({
+        id: randomUUID(),
+        userId: String(adminUser.uid),
+        title: 'Demande de suppression de compte (CNDP)',
+        message: `Demande ${record.id} soumise pour ${normalizedAccountEmail} (${record.role}) — délai légal 30 jours.`,
+        type: 'warning',
+        read: false,
+        link: '/admin',
+        createdAt: nowIso,
+      });
+    }
+  }
+
+  (state.syndik_prod_audit_v1 ??= []).push({
+    id: randomUUID(),
+    actorUid: input.uid,
+    actorRole: input.role,
+    ...(input.syndicId ? { syndicId: input.syndicId } : {}),
+    operation: 'requestAccountDeletion',
+    detail: {
+      requestId: record.id,
+      role: input.role,
+      revokedPushTokens,
+    },
+    createdAt: nowIso,
+  });
+
   if (mailIsConfigured()) {
     try {
       queueMail(
@@ -124,6 +171,27 @@ export function submitAccountDeletionRequest(
           "Si vous n'êtes pas à l'origine de cette demande, reconnectez-vous immédiatement pour l'annuler depuis /account-deletion.",
         ].join('\n'),
       );
+      const dpoEmail =
+        resolvePlatformBillingConfig(state).publicConfig.issuerProfile?.email?.trim() ||
+        process.env.SENDGRID_FROM_EMAIL?.trim() ||
+        BRAND_SUPPORT_EMAIL;
+      if (dpoEmail && dpoEmail.toLowerCase() !== normalizedAccountEmail) {
+        queueMail(
+          state,
+          dpoEmail,
+          `[Admin CNDP] Demande de suppression ${record.id} (${record.role})`,
+          [
+            `Une nouvelle demande de suppression de compte a été enregistrée :`,
+            `- Référence : ${record.id}`,
+            `- Compte : ${normalizedAccountEmail} (UID: ${record.uid}, Rôle: ${record.role})`,
+            ...(record.syndicId ? [`- Cabinet : ${record.syndicId}`] : []),
+            ...(cleanReason ? [`- Motif : ${cleanReason}`] : []),
+            `- Date : ${nowIso}`,
+            '',
+            'Traitez cette demande sous 30 jours depuis le Portail Super-Admin > Audit & Conformité.',
+          ].join('\n'),
+        );
+      }
     } catch {
       // Non-blocking if mail service is temporarily unavailable
     }
@@ -141,4 +209,161 @@ export function cancelAccountDeletionRequest(
   existing.status = 'cancelled';
   existing.updatedAt = new Date().toISOString();
   return { cancelled: true };
+}
+
+export function completeAccountDeletionRequest(
+  state: State,
+  input: { requestId: string; adminUid: string },
+):
+  | {
+      ok: true;
+      request: AccountDeletionRequestRecord;
+      firebaseUidsToDelete: string[];
+    }
+  | { ok: false; status: number; error: string } {
+  const list = getDeletionList(state);
+  const record = list.find((entry) => entry && entry.id === input.requestId);
+  if (!record) {
+    return { ok: false, status: 404, error: 'Demande de suppression introuvable.' };
+  }
+  if (record.status !== 'pending') {
+    return { ok: false, status: 409, error: 'Cette demande a déjà été traitée ou annulée.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const redactedEmail = `deleted+${record.id}@redacted.invalid`;
+  const targetUid = record.uid;
+  const targetEmail = record.email.trim().toLowerCase();
+  const firebaseUids = new Set<string>();
+
+  unregisterDeviceToken(state, { uid: targetUid, token: '*' });
+  (state.__sessionVersions ??= {})[targetUid] =
+    (state.__sessionVersions?.[targetUid] || 0) + 1;
+
+  const targetResId = targetUid.replace(/^(user-res-|res-)/, '');
+  const targetPrestId = targetUid.replace(/^(user-prest-|prov-)/, '');
+
+  for (const user of state.syndik_prod_registered_users_v1 || []) {
+    if (!user) continue;
+    const matches =
+      user.uid === targetUid ||
+      user.profile?.uid === targetUid ||
+      (user.email && String(user.email).trim().toLowerCase() === targetEmail);
+    if (!matches) continue;
+    if (typeof user.firebaseUid === 'string' && user.firebaseUid) {
+      firebaseUids.add(user.firebaseUid);
+    }
+    user.disabled = true;
+    user.deletedAt = nowIso;
+    user.email = redactedEmail;
+    delete user.password;
+    delete user.passwordHash;
+    delete user.firebaseUid;
+    delete user.cin;
+    if (user.profile && typeof user.profile === 'object') {
+      user.profile.email = redactedEmail;
+      user.profile.displayName = 'Compte supprimé';
+      delete user.profile.phone;
+      delete user.profile.cin;
+      delete user.profile.firebaseUid;
+    }
+  }
+
+  for (const acc of state.syndik_prod_resident_accounts_v1 || []) {
+    if (!acc) continue;
+    const matches =
+      acc.uid === targetUid ||
+      acc.residentId === targetResId ||
+      (acc.email && String(acc.email).trim().toLowerCase() === targetEmail);
+    if (!matches) continue;
+    if (typeof acc.firebaseUid === 'string' && acc.firebaseUid) {
+      firebaseUids.add(acc.firebaseUid);
+    }
+    acc.disabled = true;
+    acc.deletedAt = nowIso;
+    acc.email = redactedEmail;
+    delete acc.password;
+    delete acc.passwordHash;
+    delete acc.firebaseUid;
+    delete acc.cin;
+    delete acc.invitationCode;
+    delete acc.invitationToken;
+  }
+
+  for (const acc of state.syndik_prod_prestataire_accounts_v1 || []) {
+    if (!acc) continue;
+    const matches =
+      acc.uid === targetUid ||
+      acc.prestataireId === targetPrestId ||
+      (acc.email && String(acc.email).trim().toLowerCase() === targetEmail);
+    if (!matches) continue;
+    if (typeof acc.firebaseUid === 'string' && acc.firebaseUid) {
+      firebaseUids.add(acc.firebaseUid);
+    }
+    acc.disabled = true;
+    acc.deletedAt = nowIso;
+    acc.email = redactedEmail;
+    delete acc.password;
+    delete acc.passwordHash;
+    delete acc.firebaseUid;
+    delete acc.invitationCode;
+    delete acc.invitationToken;
+  }
+
+  // Scrub personal contact fields on resident/provider directory records while preserving
+  // apartment IDs and historical financial/quittance/AG references (10-year statutory archive).
+  if (record.role === 'resident') {
+    for (const cab of state.syndik_prod_syndics_v1 || []) {
+      for (const bld of cab?.buildings || []) {
+        for (const res of bld?.residents || []) {
+          if (res && (res.id === targetResId || res.id === targetUid)) {
+            res.hasAccount = false;
+            res.email = '';
+            res.phone = '';
+            delete res.cin;
+            delete res.invitationCode;
+            delete res.invitationToken;
+          }
+        }
+      }
+    }
+  } else if (record.role === 'provider') {
+    for (const prest of state.syndik_prod_prestataires_v1 || []) {
+      if (prest && (prest.id === targetPrestId || prest.id === targetUid)) {
+        prest.hasAccount = false;
+        prest.active = false;
+        prest.email = '';
+        prest.phone = '';
+        delete prest.invitationCode;
+        delete prest.invitationToken;
+      }
+    }
+  }
+
+  record.status = 'completed';
+  record.email = redactedEmail;
+  delete record.displayName;
+  record.updatedAt = nowIso;
+  record.completedAt = nowIso;
+  record.completedBy = input.adminUid;
+
+  (state.syndik_prod_audit_v1 ??= []).push({
+    id: randomUUID(),
+    actorUid: input.adminUid,
+    actorRole: 'admin',
+    ...(record.syndicId ? { syndicId: record.syndicId } : {}),
+    operation: 'adminCompleteAccountDeletion',
+    detail: {
+      requestId: record.id,
+      targetUid,
+      targetRole: record.role,
+    },
+    createdAt: nowIso,
+  });
+
+  return {
+    ok: true,
+    request: record,
+    firebaseUidsToDelete: [...firebaseUids],
+  };
 }

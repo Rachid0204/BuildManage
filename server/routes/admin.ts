@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import type express from "express";
 import { z } from "zod";
+import {
+  completeAccountDeletionRequest,
+  listAccountDeletionRequests,
+} from "../accountDeletion";
+import { firebaseAdminAuth, usesFirebaseAuth } from "../firebaseIdentity";
 import { deliverOutbox, mailIsConfigured, queueMail } from "../mailer";
 import { appendAudit, OperationError } from "../operations";
 import { resolvePlatformBillingConfig } from "../paypalBilling";
@@ -419,6 +424,79 @@ export function registerAdminRoutes(
         message: dispatched.emailQueued
           ? `Rappel envoyé par email (${dispatched.email}) et notification portail.`
           : `Notification de renouvellement envoyée dans le portail du cabinet (SMTP/SendGrid non configuré).`,
+      });
+    }, false),
+  );
+
+  // --- Admin CNDP / App Store Account Deletion Queue & Fulfillment ---
+  api.get("/api/admin/account-deletions", async (req, res) => {
+    const caller = await extractAndVerifyCaller(req, sharedStore);
+    if (!caller)
+      return res.status(401).json({ error: "Authentification requise." });
+    if (caller.role !== "admin")
+      return res.status(403).json({ error: "Administration uniquement." });
+    assertOnboarded(caller, sharedStore);
+    const rawStatus = String(req.query.status || "").trim().toLowerCase();
+    const statusFilter =
+      rawStatus === "pending" ||
+      rawStatus === "cancelled" ||
+      rawStatus === "completed"
+        ? rawStatus
+        : undefined;
+    const all = listAccountDeletionRequests(sharedStore);
+    const requests = statusFilter
+      ? all.filter((r) => r.status === statusFilter)
+      : all;
+    return res.json({
+      ok: true,
+      requests,
+      pendingCount: all.filter((r) => r.status === "pending").length,
+      total: all.length,
+    });
+  });
+
+  app.post(
+    "/api/admin/account-deletions/:id/complete",
+    wrap(async (req, res) => {
+      const requestId = String(req.params.id || "").trim();
+      const outcome = await repository.transaction(async (state) => {
+        const caller = await extractAndVerifyCaller(req, state);
+        if (!caller)
+          throw new OperationError("Authentification requise.", 401);
+        if (caller.role !== "admin")
+          throw new OperationError("Administration uniquement.", 403);
+        assertOnboarded(caller, state);
+        const result = completeAccountDeletionRequest(state, {
+          requestId,
+          adminUid: caller.uid,
+        });
+        if (!result.ok) {
+          throw new OperationError(result.error, result.status);
+        }
+        return result;
+      });
+
+      if (usesFirebaseAuth() && outcome.firebaseUidsToDelete.length > 0) {
+        for (const fbUid of outcome.firebaseUidsToDelete) {
+          await firebaseAdminAuth()
+            .deleteUser(fbUid)
+            .catch((err: any) => {
+              if (err?.code !== "auth/user-not-found") {
+                console.error(
+                  JSON.stringify({
+                    event: "firebase_delete_user_failed",
+                    requestId: outcome.request.id,
+                    code: err?.code || "UNKNOWN",
+                  }),
+                );
+              }
+            });
+        }
+      }
+
+      return res.json({
+        ok: true,
+        request: outcome.request,
       });
     }, false),
   );

@@ -115,7 +115,7 @@ jobs:
         run: npm run test:auth-concurrency
 
       - name: Compile Firebase Cloud Functions
-        run: npm run build:functions
+        run: npm --prefix functions ci --ignore-scripts && npm run build:functions
 
       - name: Build production frontend bundle
         run: npm run build

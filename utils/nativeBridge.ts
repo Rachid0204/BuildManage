@@ -257,6 +257,9 @@ export async function saveOrSharePdf(
   fileName: string,
   dialogTitle?: string,
 ): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return;
+  }
   const safeName = sanitizeFileName(fileName, 'document.pdf');
   if (!isNativeApp()) {
     doc.save(safeName);

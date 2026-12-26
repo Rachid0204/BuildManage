@@ -32,6 +32,8 @@ export function pruneOperationReceipts(state:State,now=Date.now(),limit=100) {
   if(rate<now-60000)delete state.__recoveryAttempts[k];
  for(const [k,m] of Object.entries(state.__outbox||{}) as [string,any][])
   if((m?.status==='sent'||m?.attempts>=8)&&instant(m.createdAt)<now-OPERATION_RETENTION)delete state.__outbox[k];
+ for(const [k,p] of Object.entries(state.__pushOutbox||{}) as [string,any][])
+  if((p?.status==='sent'||p?.attempts>=5)&&instant(p.createdAt)<now-OPERATION_RETENTION)delete state.__pushOutbox[k];
  meta.operationCursor=batch.length?batch.at(-1):'';return removed;
 }
 const NON_ATTACHMENT_KEYS=new Set(['__files','__lifecycle','syndik_prod_audit_v1','content','description','message','comment','notes','title','reason','pvSummary','rejectionReason','subject','body','text']);

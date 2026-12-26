@@ -326,6 +326,8 @@ export async function deliverPushOutbox(
     delivered += result.successCount;
     prunedTokens += result.invalidTokens.length;
 
+    const completionOptions =
+      result.invalidTokens.length === 0 ? options : undefined;
     await repo.transaction(async (s) => {
       const entry = s.__pushOutbox?.[claimed.item.id] as QueuedPushItem | undefined;
       if (entry) {
@@ -343,7 +345,7 @@ export async function deliverPushOutbox(
         const list = getTokenList(s);
         s.__deviceTokens_v1 = list.filter((t) => !invalidSet.has(t.token));
       }
-    });
+    }, completionOptions);
   }
 
   return { processed, delivered, prunedTokens };
